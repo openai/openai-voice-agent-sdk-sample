@@ -29,6 +29,7 @@ export default function Home() {
     history: messages,
     resetHistory,
     isLoading,
+    error,
     agentName,
   } = useWebsocket({
     onNewAudio: playAudio,
@@ -52,6 +53,7 @@ export default function Home() {
         resetConversation={resetHistory}
       />
       <ChatHistory messages={messages} isLoading={isLoading} />
+      {error && <p role="alert">{error}</p>}
       <Composer
         prompt={prompt}
         setPrompt={setPrompt}
