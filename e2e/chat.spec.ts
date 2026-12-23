@@ -1,6 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
-async function openChat(page) {
+// The microphone tests install these helpers in an isolated browser context.
+declare global {
+  interface Window {
+    tracks: MediaStreamTrack[];
+    track?: MediaStreamTrack;
+    grant?: () => void;
+  }
+}
+
+async function openChat(page: Page) {
   await page.goto("/");
   const input = page.getByPlaceholder("Ask a question");
   const send = page.getByRole("button", { name: "Send message" });
@@ -150,7 +159,7 @@ test("reset releases a late microphone grant", async ({ page }) => {
     const devices = navigator.mediaDevices;
     const getUserMedia = devices.getUserMedia.bind(devices);
     devices.getUserMedia = async (options) => {
-      await new Promise((resolve) => {
+      await new Promise<void>((resolve) => {
         window.grant = resolve;
       });
       const stream = await getUserMedia(options);
@@ -162,7 +171,7 @@ test("reset releases a late microphone grant", async ({ page }) => {
   await start.click();
   await page.waitForFunction(() => typeof window.grant === "function");
   await reset.click();
-  await page.evaluate(() => window.grant());
+  await page.evaluate(() => window.grant?.());
   await expect
     .poll(() => page.evaluate(() => window.track?.readyState))
     .toBe("ended");

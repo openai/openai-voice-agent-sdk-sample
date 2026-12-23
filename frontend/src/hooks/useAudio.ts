@@ -9,7 +9,7 @@ const sampleRate = 24000;
 // need PCM, and must release tracks even if worklet initialization failed.
 function releaseRecorder(recorder: WavRecorder) {
   const stream: MediaStream | null = recorder.stream;
-  stream?.getTracks().forEach((track) => track.stop());
+  for (const track of stream?.getTracks() ?? []) track.stop();
   const context: AudioContext | undefined = recorder.source?.context;
   if (context && context.state !== "closed") void context.close();
 }

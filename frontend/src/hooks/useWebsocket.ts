@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Message } from "@/lib/types";
+import type { Message } from "@/lib/types";
 import { arrayBufferToBase64, base64ToArrayBuffer } from "@/lib/utils";
 
 function readHistory(inputs: unknown): Message[] {

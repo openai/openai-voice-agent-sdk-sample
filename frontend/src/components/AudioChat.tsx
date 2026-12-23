@@ -1,3 +1,5 @@
+import React from "react";
+
 import { AudioPlayback } from "@/components/AudioPlayback";
 import ArrowUpIcon from "@/components/icons/ArrowUpIcon";
 import MicIcon from "@/components/icons/MicIcon";
@@ -55,4 +57,4 @@ const AudioChat = ({
   );
 };
 
-export default AudioChat;
+export default React.memo(AudioChat);

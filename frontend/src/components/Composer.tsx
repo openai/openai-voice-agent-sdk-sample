@@ -57,9 +57,9 @@ export function Composer({
             size="iconSmall"
             className="mb-1 me-1"
             variant="primary"
+            aria-label="Send message"
             onClick={onSubmit}
             disabled={!canSend}
-            aria-label="Send message"
           >
             <ArrowUpIcon />
           </Button>

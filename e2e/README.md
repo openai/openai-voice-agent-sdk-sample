@@ -1,12 +1,14 @@
 # Browser tests
 
-From the repository root, with Node.js 22 or later and uv installed, run
+From the repository root, with Node.js 26 and uv installed, run
 
 ```sh
-npm ci --prefix frontend
-uv sync --frozen --directory server
+make sync
 cd e2e
-npm ci
+[ -x node_modules/.bin/playwright ] || npm ci
+npm run lint
+npm run format:check
+npm run typecheck
 npx playwright install --with-deps chromium
 npm test
 ```
