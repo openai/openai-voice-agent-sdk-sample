@@ -1,0 +1,64 @@
+"""Serve the real app locally, replacing model calls with deterministic streams."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+from agents import RawResponsesStreamEvent
+from agents.voice import VoiceStreamEventAudio
+from openai.types.responses import ResponseTextDeltaEvent
+
+with patch("dotenv.load_dotenv", return_value=False):
+    import server
+
+app = server.app
+resume = asyncio.Event()
+
+
+@app.post("/resume")
+async def resume_stream():
+    resume.set()
+
+
+def run_streamed(agent, history, **kwargs):
+    text = history[-1]["content"]
+    turn = sum(item.get("role") == "user" for item in history)
+    reply = {"type": "message", "role": "assistant", "content": f"Reply {turn}: {text}"}
+
+    async def events():
+        if text == "pause":
+            resume.clear()
+            yield RawResponsesStreamEvent(
+                data=ResponseTextDeltaEvent.model_construct(
+                    type="response.output_text.delta", delta="Thinking"
+                )
+            )
+            await asyncio.wait_for(resume.wait(), timeout=15)
+
+    return SimpleNamespace(
+        cancel=lambda: None,
+        last_agent=agent,
+        stream_events=events,
+        to_input_list=lambda: [*history, reply],
+    )
+
+
+class VoicePipeline:
+    def __init__(self, workflow, config):
+        self.workflow = workflow
+
+    async def run(self, audio):
+        assert audio.frame_rate == 24000 and np.any(audio.buffer)
+        return self
+
+    async def stream(self):
+        async for _ in self.workflow.run("spoken input"):
+            pass
+        # Keep playback active long enough to exercise the stop control.
+        for _ in range(10):
+            yield VoiceStreamEventAudio(data=np.ones(24000, dtype=np.int16))
+
+
+server.Runner.run_streamed = run_streamed
+server.VoicePipeline = VoicePipeline

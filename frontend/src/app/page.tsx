@@ -11,10 +11,24 @@ import { useState } from "react";
 import "./styles.css";
 
 export default function Home() {
+  const [conversation, setConversation] = useState(0);
+
+  // A fresh socket isolates a reset from any replies still in flight.
+  return (
+    <Conversation
+      key={conversation}
+      reset={() => setConversation((id) => id + 1)}
+    />
+  );
+}
+
+function Conversation({ reset }: { reset: () => void }) {
   const [prompt, setPrompt] = useState("");
 
   const {
-    isReady: audioIsReady,
+    status,
+    error: audioError,
+    disconnect,
     playAudio,
     startRecording,
     stopRecording,
@@ -27,20 +41,21 @@ export default function Home() {
     sendAudioMessage,
     sendTextMessage,
     history: messages,
-    resetHistory,
+    error,
     isLoading,
     agentName,
   } = useWebsocket({
     onNewAudio: playAudio,
+    onDisconnect: disconnect,
   });
 
-  function handleSubmit() {
-    setPrompt("");
-    sendTextMessage(prompt);
-  }
-
-  async function handleStopPlaying() {
-    await stopPlaying();
+  async function toggleRecording() {
+    if (status === "recording") {
+      const audio = await stopRecording();
+      if (audio) sendAudioMessage(audio);
+    } else {
+      await startRecording();
+    }
   }
 
   return (
@@ -48,22 +63,24 @@ export default function Home() {
       <Header
         agentName={agentName ?? ""}
         playbackFrequencies={playbackFrequencies}
-        stopPlaying={handleStopPlaying}
-        resetConversation={resetHistory}
+        stopPlaying={stopPlaying}
+        resetConversation={reset}
       />
       <ChatHistory messages={messages} isLoading={isLoading} />
+      {(error || audioError) && <p role="alert">{error || audioError}</p>}
       <Composer
         prompt={prompt}
         setPrompt={setPrompt}
-        onSubmit={handleSubmit}
-        isLoading={isLoading}
+        onSubmit={() => {
+          if (sendTextMessage(prompt)) setPrompt("");
+        }}
+        disabled={!websocketReady || isLoading || status !== "idle"}
         audioChat={
           <AudioChat
             frequencies={frequencies}
-            isReady={websocketReady && audioIsReady}
-            startRecording={startRecording}
-            stopRecording={stopRecording}
-            sendAudioMessage={sendAudioMessage}
+            isReady={websocketReady && !isLoading && status !== "pending"}
+            isRecording={status === "recording"}
+            toggleRecording={toggleRecording}
           />
         }
       />
