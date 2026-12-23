@@ -4,6 +4,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from logging import getLogger
 from pathlib import Path
+from sys import getsizeof
 from typing import TypeVar
 
 import numpy as np
@@ -42,6 +43,8 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 app = FastAPI()
 logger = getLogger(__name__)
 
+MAX_QUEUED_FRAMES = 32
+MAX_QUEUED_BYTES = 16 * 1024 * 1024  # Allows one 3-minute base64 recording and history.
 
 Event = TypeVar("Event")
 
@@ -184,20 +187,37 @@ async def websocket_endpoint(websocket: WebSocket):
 
     await websocket.accept()
     workflow = Workflow(websocket)
-    # Read ahead by one frame so disconnecting can cancel a pending API call.
-    # Process turns serially to keep the conversation and audio buffer ordered.
-    pending = None
+    frames: asyncio.Queue[str | None] = asyncio.Queue(maxsize=MAX_QUEUED_FRAMES)
+    queued_bytes = 0
+
+    async def process_frames() -> None:
+        nonlocal queued_bytes
+        while True:
+            text = await frames.get()
+            queued_bytes -= getsizeof(text)
+            await workflow.handle(text)
+            frames.task_done()
+            del text  # Release a completed recording while the connection is idle.
+
+    # One worker owns the conversation. Never wait on the worker or a full
+    # queue while reading, or a disconnect can be hidden behind a queued turn.
     try:
         async with asyncio.TaskGroup() as tasks:
-            while True:
-                frame = await websocket.receive()
-                if frame["type"] == "websocket.disconnect":
-                    if pending is not None:
-                        pending.cancel()
-                    break
-                if pending is not None:
-                    await pending
-                pending = tasks.create_task(workflow.handle(frame.get("text")))
+            worker = tasks.create_task(process_frames())
+            try:
+                while True:
+                    frame = await websocket.receive()
+                    if frame["type"] == "websocket.disconnect":
+                        return
+                    text = frame.get("text")
+                    queued_bytes += getsizeof(text)
+                    if frames.full() or queued_bytes > MAX_QUEUED_BYTES:
+                        break
+                    frames.put_nowait(text)
+                    del frame, text
+            finally:
+                worker.cancel()
+        await websocket.close(code=1013, reason="Too many pending messages.")
     except* WebSocketDisconnect:
         pass  # A write raced the close frame.
 

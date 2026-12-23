@@ -2,11 +2,17 @@ import asyncio
 import base64
 from collections.abc import Iterator
 from threading import Event
-from typing import Never
+from typing import NamedTuple
 
 import pytest
 from agents import set_tracing_disabled
-from agents.testing import ModelCall, ScriptedModel, assistant_message, function_call
+from agents.testing import (
+    ModelCall,
+    ModelStep,
+    ScriptedModel,
+    assistant_message,
+    function_call,
+)
 from agents.voice import OpenAIVoiceModelProvider
 from agents.voice.testing import ScriptedSTTModel, ScriptedTTSModel
 from fastapi import WebSocketDisconnect
@@ -257,24 +263,78 @@ def test_failed_turn_rolls_back_and_redacts_error(
         assert receive_turn(ws)[0]["inputs"] == text("Retry")["inputs"]
 
 
-def test_disconnect_cancels_pending_model_request(
-    client: TestClient, model: ScriptedModel
-) -> None:
-    started, finished = Event(), Event()
+class PendingTurn(NamedTuple):
+    ws: WebSocketTestSession
+    resume: asyncio.Event
+    finished: Event
 
-    async def wait_for_cancel(call: ModelCall) -> Never:
+
+@pytest.fixture
+def pending_turn(client: TestClient, model: ScriptedModel) -> Iterator[PendingTurn]:
+    started, finished = Event(), Event()
+    resume = asyncio.Event()
+
+    async def wait_for_resume(call: ModelCall) -> ModelStep:
         started.set()
         try:
-            await asyncio.Future[Never]()
+            await resume.wait()
+            return ModelStep(output=[assistant_message("First reply.")])
         finally:
             finished.set()
 
-    model.enqueue({"responder": wait_for_cancel})
+    model.enqueue({"responder": wait_for_resume})
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         ws.send_json(text("Wait"))
         assert ws.receive_json()["reason"] == "user.input"
         assert started.wait(5)
-    assert finished.wait(5)
+        yield PendingTurn(ws, resume, finished)
+
+
+@pytest.mark.parametrize("queued_reset", [False, True])
+def test_disconnect_cancels_pending_model_request(
+    pending_turn: PendingTurn, queued_reset: bool
+) -> None:
+    if queued_reset:
+        pending_turn.ws.send_json(RESET)
+    # Exiting the context also cancels the ASGI app, masking a stuck reader.
+    pending_turn.ws.close()
+    assert pending_turn.finished.wait(5)
+
+
+def test_queued_turns_and_reset_preserve_order(
+    pending_turn: PendingTurn, model: ScriptedModel
+) -> None:
+    model.extend([[assistant_message("Second reply.")], [assistant_message("Fresh.")]])
+    ws = pending_turn.ws
+    ws.send_json(text("Next"))
+    ws.send_json(RESET)
+    ws.send_json(text("New chat"))
+    ws.portal.call(pending_turn.resume.set)
+
+    first = receive_turn(ws)[-1]
+    second = receive_turn(ws)[0]
+    assert second["inputs"] == [*first["inputs"], *text("Next")["inputs"]]
+    assert receive_turn(ws)[0]["inputs"] == text("New chat")["inputs"]
+    model.assert_complete()
+
+
+@pytest.mark.parametrize("limit", ["frames", "bytes"])
+def test_queue_overload_cancels_the_turn_and_closes(
+    pending_turn: PendingTurn, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    ws = pending_turn.ws
+    if limit == "frames":
+        for _ in range(server.MAX_QUEUED_FRAMES + 1):
+            ws.send_json(RESET)
+    else:
+        monkeypatch.setattr(server, "MAX_QUEUED_BYTES", 1024)
+        ws.send_json(text("a" * 512))
+        ws.send_json(text("b" * 512))
+
+    assert pending_turn.finished.wait(5)
+    with pytest.raises(WebSocketDisconnect) as closed:
+        ws.receive_json()
+    assert closed.value.code == 1013
 
 
 def test_voice_errors_clear_audio_and_allow_retry(
