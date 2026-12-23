@@ -1,0 +1,15 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": {
+    "includes": ["**", "!!**/test-results", "!!**/playwright-report"]
+  },
+  "formatter": {
+    "indentStyle": "space"
+  },
+  "javascript": {
+    "formatter": { "trailingCommas": "es5" }
+  },
+  "linter": {
+    "rules": { "preset": "recommended", "style": { "noCommonJs": "error" } }
+  }
+}

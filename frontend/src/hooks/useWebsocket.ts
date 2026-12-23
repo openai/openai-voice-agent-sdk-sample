@@ -1,21 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Message } from "@/lib/types";
+import type { Message } from "@/lib/types";
 import { arrayBufferToBase64, base64ToArrayBuffer } from "@/lib/utils";
 
+function readHistory(inputs: unknown): Message[] {
+  if (
+    !Array.isArray(inputs) ||
+    inputs.some((item) => !item || typeof item !== "object")
+  ) {
+    throw new Error("Invalid conversation history");
+  }
+  return inputs;
+}
+
 export function useWebsocket({
-  url,
+  url = process.env.NEXT_PUBLIC_WEBSOCKET_ENDPOINT ?? "ws://localhost:8000/ws",
   onNewAudio,
   onAudioDone,
+  onDisconnect,
 }: {
   url?: string;
   onNewAudio?: (audio: Int16Array<ArrayBuffer>) => void;
+  onDisconnect?: () => void;
   onAudioDone?: () => void;
 } = {}) {
-  url =
-    url ??
-    process.env.NEXT_PUBLIC_WEBSOCKET_ENDPOINT ??
-    "ws://localhost:8000/ws";
   const [isReady, setIsReady] = useState(false);
   const [history, setHistory] = useState<Message[]>([]);
   const [agentName, setAgentName] = useState<string | null>(null);
@@ -25,112 +33,86 @@ export function useWebsocket({
 
   useEffect(() => {
     const ws = new WebSocket(url);
-    ws.addEventListener("open", () => {
-      setIsReady(true);
-    });
-    ws.addEventListener("close", () => {
-      setIsReady(false);
-    });
-    ws.addEventListener("error", (event) => {
+    websocket.current = ws;
+    ws.onopen = () => setIsReady(true);
+    ws.onclose = () => {
       setIsReady(false);
       setIsLoading(false);
-      console.error("Websocket error", event);
-    });
-    ws.addEventListener("message", (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === "error") {
-        // Roll back the optimistic text or partial response to the last committed turn.
-        if (Array.isArray(data.inputs)) setHistory(data.inputs);
-        setError(
-          typeof data.message === "string"
-            ? data.message
-            : "Could not complete this turn."
-        );
-        setIsLoading(false);
-      } else if (data.type === "history.updated") {
-        if (data.reason === "response.done") {
+      setError("Connection closed. Start a new conversation to reconnect.");
+      onDisconnect?.();
+    };
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (typeof data?.type !== "string") throw new Error("Invalid event");
+        if (data.type === "history.updated") {
+          setHistory(readHistory(data.inputs));
+          setAgentName(
+            typeof data.agent_name === "string" ? data.agent_name : null
+          );
+          // Partial responses and tool calls can both end in a non-user item.
+          if (data.reason === "response.done") {
+            setIsLoading(false);
+          }
+        } else if (data.type === "response.audio.delta") {
+          if (!data.delta || typeof data.delta !== "string") {
+            throw new Error("Invalid audio");
+          }
+          onNewAudio?.(new Int16Array(base64ToArrayBuffer(data.delta)));
+        } else if (data.type === "audio.done") {
+          onAudioDone?.();
+        } else if (data.type === "error") {
+          if (data.inputs !== undefined) setHistory(readHistory(data.inputs));
+          setError(
+            typeof data.message === "string"
+              ? data.message
+              : "Could not complete this turn."
+          );
           setIsLoading(false);
         }
-        setHistory(data.inputs);
-        if (data.agent_name) {
-          setAgentName(data.agent_name);
-        }
-      } else if (data.type === "response.audio.delta") {
-        const audioData = new Int16Array(base64ToArrayBuffer(data.delta));
-        if (typeof onNewAudio === "function") {
-          onNewAudio(audioData);
-        }
-      } else if (data.type === "audio.done") {
-        if (typeof onAudioDone === "function") {
-          onAudioDone();
-        }
+      } catch {
+        // A malformed frame makes the state of the current turn ambiguous.
+        ws.close();
       }
-    });
-
-    websocket.current = ws;
-  }, [url, onNewAudio, onAudioDone]);
-
-  useEffect(() => {
-    return () => {
-      websocket.current?.close();
     };
-  }, []);
+    return () => {
+      websocket.current = null;
+      ws.onopen = ws.onclose = ws.onmessage = null;
+      ws.close();
+    };
+  }, [url, onNewAudio, onAudioDone, onDisconnect]);
 
   function sendTextMessage(message: string) {
+    const ws = websocket.current;
+    if (ws?.readyState !== WebSocket.OPEN || isLoading || !message.trim()) {
+      return false;
+    }
+    const inputs: Message[] = [
+      ...history,
+      { role: "user", content: message, type: "message" },
+    ];
+    ws.send(JSON.stringify({ type: "history.update", inputs }));
     setError(null);
     setIsLoading(true);
-    const newHistory = [
-      ...history,
-      {
-        role: "user",
-        content: message,
-        type: "message",
-      } as Message,
-    ];
-    setHistory(newHistory);
-    websocket.current?.send(
-      JSON.stringify({
-        type: "history.update",
-        inputs: newHistory,
-      })
-    );
+    setHistory(inputs);
+    return true;
   }
 
-  function resetHistory() {
-    setError(null);
-    setHistory([]);
-    setIsLoading(false);
-    setAgentName(null);
-    websocket.current?.send(
-      JSON.stringify({
-        type: "history.update",
-        inputs: [],
-        reset_agent: true,
-      })
-    );
-  }
   function sendAudioMessage(audio: Int16Array<ArrayBuffer>) {
-    if (!websocket.current) {
-      throw new Error("Websocket not connected");
+    const ws = websocket.current;
+    if (ws?.readyState !== WebSocket.OPEN || isLoading || !audio.length) {
+      return;
     }
-    setError(null);
-    websocket.current.send(
-      JSON.stringify({
-        type: "history.update",
-        inputs: history,
-      })
-    );
-    websocket.current.send(
+    ws.send(JSON.stringify({ type: "history.update", inputs: history }));
+    ws.send(
       JSON.stringify({
         type: "input_audio_buffer.append",
         delta: arrayBufferToBase64(audio.buffer),
       })
     );
-    websocket.current.send(
-      JSON.stringify({
-        type: "input_audio_buffer.commit",
-      })
-    );
+    ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+    setError(null);
+    setIsLoading(true);
   }
 
   return {
@@ -138,7 +120,6 @@ export function useWebsocket({
     sendTextMessage,
     sendAudioMessage,
     history,
-    resetHistory,
     agentName,
     isLoading,
     error,

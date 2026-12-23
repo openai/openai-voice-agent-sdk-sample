@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 
 import { AudioPlayback } from "@/components/AudioPlayback";
 import ArrowUpIcon from "@/components/icons/ArrowUpIcon";
@@ -7,33 +7,18 @@ import { Button } from "@/components/ui/Button";
 import { cn } from "@/components/ui/utils";
 
 interface AudioChatProps {
-  startRecording: () => Promise<void>;
-  stopRecording: () => Promise<Int16Array<ArrayBuffer>>;
-  sendAudioMessage: (audio: Int16Array<ArrayBuffer>) => void;
+  toggleRecording: () => Promise<void>;
+  isRecording: boolean;
   isReady: boolean;
   frequencies: number[];
 }
 
 const AudioChat = ({
-  isReady = true,
-  startRecording,
-  stopRecording,
-  sendAudioMessage,
+  isReady,
+  isRecording,
+  toggleRecording,
   frequencies,
 }: AudioChatProps) => {
-  const [isRecording, setIsRecording] = useState(false);
-
-  async function toggleRecording() {
-    if (isRecording) {
-      const audio = await stopRecording();
-      sendAudioMessage(audio);
-      setIsRecording(false);
-    } else {
-      await startRecording();
-      setIsRecording(true);
-    }
-  }
-
   return (
     <Button
       variant="outline"
@@ -50,6 +35,9 @@ const AudioChat = ({
     >
       {isRecording ? (
         <div className="flex w-full justify-between items-center gap-4 h-full">
+          {frequencies.length > 0 && (
+            <span className="sr-only">Audio detected</span>
+          )}
           <AudioPlayback
             playbackFrequencies={frequencies}
             itemClassName="bg-red-400 w-[4px] sm:w-[6px]"
@@ -69,4 +57,4 @@ const AudioChat = ({
   );
 };
 
-export default AudioChat;
+export default React.memo(AudioChat);
