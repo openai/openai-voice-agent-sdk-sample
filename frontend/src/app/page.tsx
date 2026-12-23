@@ -1,30 +1,37 @@
 "use client";
 
+import { useState } from "react";
 import AudioChat from "@/components/AudioChat";
 import { ChatHistory } from "@/components/ChatDialog";
 import { Composer } from "@/components/Composer";
 import { Header } from "@/components/Header";
 import { useAudio } from "@/hooks/useAudio";
 import { useWebsocket } from "@/hooks/useWebsocket";
-import { useState } from "react";
 
 import "./styles.css";
 
 export default function Home() {
   const [conversation, setConversation] = useState(0);
+  const [prompt, setPrompt] = useState("");
 
-  // A fresh socket isolates a reset from any replies still in flight.
+  // Reset the socket and history together while keeping the unsent draft.
   return (
     <Conversation
       key={conversation}
+      prompt={prompt}
+      setPrompt={setPrompt}
       reset={() => setConversation((id) => id + 1)}
     />
   );
 }
 
-function Conversation({ reset }: { reset: () => void }) {
-  const [prompt, setPrompt] = useState("");
+interface ConversationProps {
+  prompt: string;
+  setPrompt: (prompt: string) => void;
+  reset: () => void;
+}
 
+function Conversation({ prompt, setPrompt, reset }: ConversationProps) {
   const {
     status,
     error: audioError,

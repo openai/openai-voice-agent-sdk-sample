@@ -53,10 +53,11 @@ test("reset isolates a new conversation from an in-flight response", async ({
   await input.fill("pause");
   await send.click();
   await expect(page.getByText("Thinking")).toBeVisible();
+  await input.fill("hello");
   await reset.click();
   await expect(page.getByText("Thinking")).toHaveCount(0);
   await request.post("http://127.0.0.1:8100/resume");
-  await input.fill("hello");
+  await expect(input).toHaveValue("hello");
   await send.click();
   await expect(page.getByText("Reply 1: hello")).toBeVisible();
   await expect(page.getByText("Reply 1: pause")).toHaveCount(0);
@@ -200,9 +201,11 @@ test("rejected and malformed frames let the user recover", async ({ page }) => {
   await expect(input).toHaveValue("draft");
   await expect(send).toBeDisabled();
   await reset.click();
-  await input.fill("reconnected");
+  await expect(page.getByText(/Connection closed/)).toHaveCount(0);
+  await expect(input).toHaveValue("draft");
   await send.click();
-  await expect(page.getByText("Reply 1: reconnected")).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.getByText("Reply 1: draft")).toBeVisible();
 });
 
 test("reset releases a late microphone grant", async ({ page }) => {
