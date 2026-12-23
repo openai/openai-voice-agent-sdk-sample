@@ -40,10 +40,12 @@ Run `make serve` and visit [localhost:3000](http://localhost:3000). The browser 
 
 ## Checks
 
-Run `make check` after `make sync` to run the checks available in your checkout. Use `make format` to apply formatting and `npm run build --prefix frontend` to build the production frontend.
+After `make sync`, run `make check` to lint the frontend and check that FastAPI can load the server. Run `npm run build --prefix frontend` for the production build. Use `make format` to apply the formatters installed in your checkout.
 
-- Write frontend and Playwright code as TypeScript ES modules. Both packages target Node 26 and use TypeScript 7 for type checking and Biome for linting and formatting. Run `npm run typecheck`, `npm run lint` or `npm run format:check` inside either package.
-- Use uv to manage Python dependencies. From `server/`, run `uv run --locked ruff check`, `uv run --locked ruff format --check`, `uv run --locked ty check` and `uv run --locked pytest`. The root checks include the Python browser fixture when present.
+`make check` also runs the following checks when their tooling is present.
+
+- In Node packages with a `biome.json`, use `npm run lint`, `npm run format:check` and `npm run typecheck` for Biome and TypeScript 7. Write frontend and Playwright code as TypeScript ES modules for Node 26. The original frontend only provides `npm run lint`.
+- In checkouts with `server/tests/` and the Python development dependencies, run `uv run --locked ruff check`, `uv run --locked ruff format --check`, `uv run --locked ty check` and `uv run --locked pytest` from `server/`. The root checks include the Python browser fixture when present.
 
 On branches with `e2e/`, the browser suite runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
 
