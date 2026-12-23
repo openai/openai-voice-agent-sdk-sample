@@ -18,18 +18,21 @@ export function floatTo16BitPCM(float32Array: Float32Array) {
 export function arrayBufferToBase64(
   arrayBuffer: ArrayBuffer | ArrayBufferLike | Float32Array | Int16Array
 ) {
-  if (arrayBuffer instanceof Float32Array) {
-    arrayBuffer = floatTo16BitPCM(arrayBuffer);
+  // A view created in another window has a different typed-array constructor.
+  if (
+    ArrayBuffer.isView(arrayBuffer) &&
+    arrayBuffer.BYTES_PER_ELEMENT === Float32Array.BYTES_PER_ELEMENT
+  ) {
+    arrayBuffer = floatTo16BitPCM(arrayBuffer as Float32Array);
   }
   let binary = "";
-  const bytes =
-    arrayBuffer instanceof Int16Array
-      ? new Uint8Array(
-          arrayBuffer.buffer,
-          arrayBuffer.byteOffset,
-          arrayBuffer.byteLength
-        )
-      : new Uint8Array(arrayBuffer);
+  const bytes = ArrayBuffer.isView(arrayBuffer)
+    ? new Uint8Array(
+        arrayBuffer.buffer,
+        arrayBuffer.byteOffset,
+        arrayBuffer.byteLength
+      )
+    : new Uint8Array(arrayBuffer);
   const chunkSize = 0x8000; // 32KB chunk size
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.subarray(i, i + chunkSize);
