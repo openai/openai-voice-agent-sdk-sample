@@ -6,6 +6,10 @@ declare global {
     tracks: MediaStreamTrack[];
     track?: MediaStreamTrack;
     grant?: () => void;
+    finishDecode?: () => void;
+    WavRecorder: {
+      prototype: { read: () => Promise<{ meanValues: Float32Array }> };
+    };
   }
 }
 
@@ -97,6 +101,137 @@ test("recording acquires a mic on demand and releases it on stop and reset", asy
   await expect(stop).toBeEnabled();
   await reset.click();
   await expect.poll(trackStates).toEqual(["ended", "ended"]);
+  await expect(page.getByText("spoken input")).toHaveCount(0);
+});
+
+// Simulate a browser that can only attach the mic at its default rate.
+// Keep the real worklet, decoder, WebSocket and server in the loop.
+async function openMic(page: Page, rate: number) {
+  const chat = await openChat(page);
+  await page.evaluate((rate) => {
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super({ sampleRate: rate, ...options });
+      }
+
+      override createMediaStreamSource(stream: MediaStream) {
+        if (this.sampleRate !== rate) {
+          throw new DOMException("Mismatched sample rate", "NotSupportedError");
+        }
+        window.track = stream.getAudioTracks()[0];
+        return super.createMediaStreamSource(stream);
+      }
+    };
+  }, rate);
+  await chat.start.click();
+  const stop = page.getByRole("button", { name: "Stop Recording" });
+  await expect(stop).toBeEnabled();
+  return { ...chat, stop };
+}
+
+for (const rate of [24_000, 44_100, 48_000]) {
+  test(`${rate} Hz capture preserves pitch and duration as mono 24 kHz PCM`, async ({
+    page,
+  }) => {
+    const recordings: Buffer[] = [];
+    page.on("websocket", (socket) => {
+      if (!socket.url().endsWith("/ws")) return;
+      socket.on("framesent", ({ payload }) => {
+        const message = JSON.parse(payload.toString());
+        if (message.type === "input_audio_buffer.append") {
+          recordings.push(Buffer.from(message.delta, "base64"));
+        }
+      });
+    });
+    const { stop } = await openMic(page, rate);
+    await page.evaluate((rate) => {
+      // Replace the variable-length mic read with exactly one second.
+      // A 16 kHz tone would alias to 8 kHz without filtering.
+      window.WavRecorder.prototype.read = async () => ({
+        meanValues: Float32Array.from({ length: rate }, (_, i) => {
+          const phase = (2 * Math.PI * i) / rate;
+          return (
+            0.5 * Math.sin(440 * phase) +
+            (rate > 32_000 ? 0.4 * Math.sin(16_000 * phase) : 0)
+          );
+        }),
+      });
+    }, rate);
+    await stop.click();
+    await expect(page.getByText("Reply 1: spoken input")).toBeVisible();
+    const pcm = Buffer.concat(recordings);
+    expect(pcm.length).toBe(24_000 * 2);
+    let squaredError = 0;
+    for (let i = 0; i < 24_000; i++) {
+      const expected = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 24_000);
+      squaredError += (pcm.readInt16LE(i * 2) / 32768 - expected) ** 2;
+    }
+    expect(Math.sqrt(squaredError / 24_000)).toBeLessThan(0.01);
+  });
+}
+
+test("the three-minute limit counts samples at the capture rate", async ({
+  page,
+}) => {
+  const { stop, start } = await openMic(page, 16_000);
+  await page.evaluate(() => {
+    window.WavRecorder.prototype.read = async () => ({
+      meanValues: new Float32Array(16_000 * 180 + 1),
+    });
+  });
+  await stop.click();
+  await expect(page.getByText(/under three minutes/)).toBeVisible();
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(() => window.track?.readyState)).toBe("ended");
+});
+
+test("a failed conversion releases the mic and allows a retry", async ({
+  page,
+}) => {
+  const { stop, start } = await openMic(page, 48_000);
+  await expect(stop.getByText("Audio detected")).toBeAttached();
+  await page.evaluate(() => {
+    const decode = AudioContext.prototype.decodeAudioData;
+    AudioContext.prototype.decodeAudioData = async () => {
+      AudioContext.prototype.decodeAudioData = decode;
+      throw new DOMException("Decode failed", "EncodingError");
+    };
+  });
+  await stop.click();
+  await expect(page.getByText(/Could not read the recording/)).toBeVisible();
+  expect(await page.evaluate(() => window.track?.readyState)).toBe("ended");
+  await start.click();
+  await expect(stop.getByText("Audio detected")).toBeAttached();
+  await stop.click();
+  await expect(page.getByText("Reply 1: spoken input")).toBeVisible();
+});
+
+test("reset during conversion discards the recording and releases the mic", async ({
+  page,
+}) => {
+  const { stop, start, reset, input, send } = await openMic(page, 48_000);
+  await expect(stop.getByText("Audio detected")).toBeAttached();
+  await page.evaluate(() => {
+    const decode = AudioContext.prototype.decodeAudioData;
+    AudioContext.prototype.decodeAudioData = async function (data) {
+      const audio = await decode.call(this, data);
+      await new Promise<void>((resolve) => {
+        window.finishDecode = resolve;
+      });
+      return audio;
+    };
+  });
+  await stop.click();
+  await page.waitForFunction(() => typeof window.finishDecode === "function");
+  expect(await page.evaluate(() => window.track?.readyState)).toBe("ended");
+  await input.fill("hello");
+  await expect(send).toBeDisabled();
+  await expect(start).toBeDisabled();
+  await reset.click();
+  await expect(start).toBeEnabled();
+  await page.evaluate(() => window.finishDecode?.());
+  await send.click();
+  await expect(page.getByText("Reply 1: hello")).toBeVisible();
   await expect(page.getByText("spoken input")).toHaveCount(0);
 });
 
