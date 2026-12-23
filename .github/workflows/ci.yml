@@ -44,6 +44,18 @@ jobs:
             LICENSE README.md Makefile .env.example frontend server
           tar --append --file=sample.tar --exclude=frontend/.next/cache frontend/.next
           gzip sample.tar
+      - name: Smoke-test the packaged frontend
+        run: |
+          app="$(mktemp -d)"
+          tar -xzf sample.tar.gz -C "$app"
+          ln -s "$PWD/frontend/node_modules" "$app/frontend/node_modules"
+          cd "$app/frontend"
+          node_modules/.bin/next start --hostname 127.0.0.1 --port 3200 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --fail --retry-connrefused --retry 10 --retry-delay 1 --max-time 5 \
+            http://127.0.0.1:3200/ --output index.html
+          grep -q '<title>Voice agent sample app</title>' index.html
       - name: Run browser tests
         if: hashFiles('e2e/package.json') != ''
         run: |

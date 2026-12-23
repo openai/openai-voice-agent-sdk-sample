@@ -42,9 +42,9 @@ Run `make serve` and visit [localhost:3000](http://localhost:3000). The browser 
 
 Run `make check` after `make sync` to check the frontend and server. Build the production frontend with `npm run build --prefix frontend`.
 
-To apply formatting locally with the frontend and server development tools installed, run `npm run format --prefix frontend` and `uv run --directory server --locked ruff format .`.
+For checkouts with the Prettier and Ruff development dependencies, run `npm run format --prefix frontend` and `uv run --directory server --locked ruff format .`.
 
-The browser suite in `e2e/` runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
+On branches with `e2e/`, the browser suite runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
 
 ```sh
 cd e2e
@@ -55,7 +55,7 @@ npm test
 
 ## Continuous delivery
 
-GitHub Actions checks pull requests, merge groups and pushes to `main`. Successful builds on `main` provide a `voice-agent-<commit>` artifact for 14 days. The archive includes the source, lockfiles and production Next.js build.
+GitHub Actions checks pull requests, merge groups and pushes to `main`. It starts the packaged production frontend and checks the home page. The browser suite runs against the development server to exercise React Strict Mode. Successful builds on `main` provide a `voice-agent-<commit>` artifact for 14 days. The archive includes the source, lockfiles and production Next.js build.
 
 1. Download and unzip the artifact from the workflow run.
 2. Run `tar -xzf sample.tar.gz` in a new directory, set `OPENAI_API_KEY` and run `make sync`.
