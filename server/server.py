@@ -1,130 +1,192 @@
-import time
+import asyncio
+import os
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from logging import getLogger
-from typing import Any, Dict
+from pathlib import Path
 
-from agents import Runner, trace
+import numpy as np
+from agents import (
+    AgentsException,
+    RawResponsesStreamEvent,
+    RunConfig,
+    RunItemStreamEvent,
+    Runner,
+    TResponseInputItem,
+)
 from agents.voice import (
+    AudioInput,
     TTSModelSettings,
     VoicePipeline,
     VoicePipelineConfig,
+    VoiceStreamEventAudio,
     VoiceWorkflowBase,
 )
+from dotenv import load_dotenv
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from openai import OpenAIError
+from openai.types.responses import ResponseTextDeltaEvent
+
 from app.agent_config import starting_agent
 from app.utils import (
-    WebsocketHelper,
-    concat_audio_chunks,
-    extract_audio_chunk,
-    is_audio_complete,
-    is_new_audio_chunk,
-    is_new_text_message,
-    is_sync_message,
-    is_text_output,
-    process_inputs,
+    InvalidMessage,
+    append_audio,
+    audio_event,
+    parse_message,
+    user_input,
 )
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
 
-
-from dotenv import load_dotenv
-
-# When .env file is present, it will override the environment variables
-load_dotenv(dotenv_path="../.env", override=True)
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 
 app = FastAPI()
-
 logger = getLogger(__name__)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 class Workflow(VoiceWorkflowBase):
-    def __init__(self, connection: WebsocketHelper):
-        self.connection = connection
+    """One conversation per socket, shared by text and voice turns."""
+
+    def __init__(self, websocket: WebSocket):
+        self.websocket = websocket
+        self.reset()
+
+    def reset(self) -> None:
+        self.audio = bytearray()
+        self.history: list[TResponseInputItem] = []
+        self.agent = starting_agent
+
+    async def update(self, inputs: list[TResponseInputItem], reason: str) -> None:
+        await self.websocket.send_json(
+            {
+                "type": "history.updated",
+                "reason": reason,
+                "inputs": inputs,
+                "agent_name": self.agent.name,
+            }
+        )
 
     async def run(self, input_text: str) -> AsyncIterator[str]:
-        conversation_history, latest_agent = await self.connection.show_user_input(
-            input_text
-        )
-
+        # Only commit a turn once the runner has completed. Keep streamed display
+        # items separate from the runner's input so tools never appear twice.
+        items: list[TResponseInputItem] = [
+            *self.history,
+            {"type": "message", "role": "user", "content": input_text},
+        ]
+        await self.update(items, "user.input")
         output = Runner.run_streamed(
-            latest_agent,
-            conversation_history,
+            self.agent,
+            items.copy(),
+            run_config=RunConfig(trace_include_sensitive_data=False),
         )
+        partial = ""
+        async with aclosing(output.stream_events()) as events:
+            try:
+                async for event in events:
+                    if isinstance(event, RunItemStreamEvent):
+                        items.append(event.item.to_input_item())
+                        partial = ""
+                        await self.update(items, "response.input_item")
+                    elif isinstance(event, RawResponsesStreamEvent) and isinstance(
+                        event.data, ResponseTextDeltaEvent
+                    ):
+                        partial += event.data.delta
+                        await self.update(
+                            [
+                                *items,
+                                {
+                                    "type": "message",
+                                    "role": "assistant",
+                                    "content": partial,
+                                },
+                            ],
+                            "response.text.delta",
+                        )
+                        yield event.data.delta
+            except (WebSocketDisconnect, asyncio.CancelledError, GeneratorExit):
+                output.cancel()
+                raise
 
-        async for event in output.stream_events():
-            await self.connection.handle_new_item(event)
+        self.history = output.to_input_list()
+        self.agent = output.last_agent
+        await self.update(self.history, "response.done")
 
-            if is_text_output(event):
-                yield event.data.delta  # type: ignore
+    async def run_audio(self, buffer: bytearray) -> None:
+        pipeline = VoicePipeline(
+            workflow=self,
+            config=VoicePipelineConfig(
+                tts_settings=TTSModelSettings(buffer_size=512),
+                trace_include_sensitive_data=False,
+                trace_include_sensitive_audio_data=False,
+            ),
+        )
+        output = await pipeline.run(AudioInput(np.frombuffer(buffer, dtype="<i2")))
+        async with aclosing(output.stream()) as events:
+            async for event in events:
+                if isinstance(event, VoiceStreamEventAudio) and event.data is not None:
+                    await self.websocket.send_json(audio_event(event.data))
+        await self.websocket.send_json({"type": "audio.done"})
 
-        await self.connection.text_output_complete(output, is_done=True)
+    async def handle(self, frame: str | None) -> None:
+        try:
+            match parse_message(frame):
+                case {"type": "history.update", "inputs": [], "reset_agent": True}:
+                    self.reset()
+                case {"type": "history.update", "inputs": list() as inputs}:
+                    if text := user_input(inputs):
+                        self.audio = bytearray()
+                        async for _ in self.run(text):
+                            pass  # Only voice needs to forward the deltas to TTS.
+                case {"type": "input_audio_buffer.append", "delta": str() as delta}:
+                    append_audio(self.audio, delta)
+                case {"type": "input_audio_buffer.commit"}:
+                    if not self.audio:
+                        raise InvalidMessage("No audio to process.")
+                    buffer, self.audio = self.audio, bytearray()
+                    await self.run_audio(buffer)
+                case _:
+                    raise InvalidMessage("Invalid message.")
+        except InvalidMessage as error:
+            self.audio = bytearray()
+            await self.send_error(str(error))
+        except (AgentsException, OpenAIError, TimeoutError) as error:
+            logger.error("Agent turn failed (%s)", type(error).__name__)
+            await self.send_error("Agent turn failed.")
+
+    async def send_error(self, message: str) -> None:
+        await self.websocket.send_json(
+            {"type": "error", "message": message, "inputs": self.history}
+        )
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    with trace("Voice Agent Chat"):
-        await websocket.accept()
-        connection = WebsocketHelper(websocket, [], starting_agent)
-        audio_buffer = []
+    # HTTP CORS middleware does not check WebSocket handshakes.
+    origin = os.getenv("FRONTEND_ORIGIN")
+    allowed = {origin} if origin else {"http://localhost:3000", "http://127.0.0.1:3000"}
+    if websocket.headers.get("origin") not in allowed:
+        await websocket.close(code=1008)
+        return
 
-        workflow = Workflow(connection)
-        while True:
-            try:
-                message = await websocket.receive_json()
-            except WebSocketDisconnect:
-                print("Client disconnected")
-                return
-
-            # Handle text based messages
-            if is_sync_message(message):
-                connection.history = message["inputs"]
-                if message.get("reset_agent", False):
-                    connection.latest_agent = starting_agent
-            elif is_new_text_message(message):
-                user_input = process_inputs(message, connection)
-                async for new_output_tokens in workflow.run(user_input):
-                    await connection.stream_response(new_output_tokens, is_text=True)
-
-            # Handle a new audio chunk
-            elif is_new_audio_chunk(message):
-                audio_buffer.append(extract_audio_chunk(message))
-
-            # Send full audio to the agent
-            elif is_audio_complete(message):
-                start_time = time.perf_counter()
-
-                def transform_data(data):
-                    nonlocal start_time
-                    if start_time:
-                        print(
-                            f"Time taken to first byte: {time.perf_counter() - start_time}s"
-                        )
-                        start_time = None
-                    return data
-
-                audio_input = concat_audio_chunks(audio_buffer)
-                output = await VoicePipeline(
-                    workflow=workflow,
-                    config=VoicePipelineConfig(
-                        tts_settings=TTSModelSettings(
-                            buffer_size=512, transform_data=transform_data
-                        )
-                    ),
-                ).run(audio_input)
-                async for event in output.stream():
-                    await connection.send_audio_chunk(event)
-
-                audio_buffer = []  # reset the audio buffer
+    await websocket.accept()
+    workflow = Workflow(websocket)
+    # Read ahead by one frame so disconnecting can cancel a pending API call.
+    # Process turns serially to keep the conversation and audio buffer ordered.
+    pending = None
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            while True:
+                frame = await websocket.receive()
+                if frame["type"] == "websocket.disconnect":
+                    if pending is not None:
+                        pending.cancel()
+                    break
+                if pending is not None:
+                    await pending
+                pending = tasks.create_task(workflow.handle(frame.get("text")))
+    except* WebSocketDisconnect:
+        pass  # A write raced the close frame.
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=True)

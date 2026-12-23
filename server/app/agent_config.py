@@ -3,7 +3,7 @@ import json
 from agents import Agent, WebSearchTool, function_tool
 from agents.tool import UserLocation
 
-import app.mock_api as mock_api
+from app import mock_api
 
 STYLE_INSTRUCTIONS = "Use a conversational tone and write in a chat style without formal formatting or lists and do not use any emojis."
 
