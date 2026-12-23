@@ -7,8 +7,8 @@
   },
   "scripts": {
     "dev:next": "next dev",
-    "dev:server": "cd ../server && uv run server.py",
-    "dev": "concurrently \"npm run dev:next\" \"npm run dev:server\"",
+    "dev:server": "cd ../server && uv run uvicorn server:app --host 127.0.0.1 --reload",
+    "dev": "concurrently --kill-others \"npm run dev:next -- --hostname 127.0.0.1\" \"npm run dev:server\"",
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
