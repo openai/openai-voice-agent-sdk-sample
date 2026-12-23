@@ -21,44 +21,48 @@ This app is meant to be used as a starting point to build a conversational assis
 - OpenAI API key
   - If you're new to the OpenAI API, [sign up for an account](https://platform.openai.com/signup).
   - Follow the [Quickstart](https://platform.openai.com/docs/quickstart) to retrieve your API key.
-- Node.js and npm
-- `uv` installed on your system
+- Node.js 26 with npm (see `.node-version`)
+- [uv](https://docs.astral.sh/uv/) 0.14.0 or newer for Python and server dependencies
 
-## How to use
+## Run locally
 
-1. **Set the OpenAI API key:**
+Clone the repository and install both applications from their lockfiles.
 
-   2 options:
+```sh
+git clone https://github.com/openai/openai-voice-agent-sdk-sample.git
+cd openai-voice-agent-sdk-sample
+make sync
+```
 
-   - Set the `OPENAI_API_KEY` environment variable [globally in your system](https://platform.openai.com/docs/libraries#create-and-export-an-api-key)
-   - Set the `OPENAI_API_KEY` environment variable in the project: Create a `.env` file at the root of the project and add the following line (see `.env.example` for reference):
+Set `OPENAI_API_KEY` in your shell or copy `.env.example` to `.env` at the repository root and set the key there. Keep the key on the server. The sample has no user authentication or spending limits, so keep both services local.
 
-   ```bash
-   OPENAI_API_KEY=<your_api_key>
-   ```
+Run `make serve` and visit [localhost:3000](http://localhost:3000). The browser connects to `ws://localhost:8000/ws`. Use `NEXT_PUBLIC_WEBSOCKET_ENDPOINT` in the frontend environment to change the WebSocket URL. If you change the frontend port or host, set `FRONTEND_ORIGIN` on the server to the exact browser origin, including scheme and port.
 
-2. **Clone the Repository:**
+## Checks
 
-   ```bash
-   git clone https://github.com/openai/openai-voice-agent-sdk-sample.git
-   cd openai-voice-agent-sdk-sample/ 
-   ```
+After `make sync`, run `make check` to lint the frontend and check that FastAPI can load the server. Run `npm run build --prefix frontend` for the production build. Use `make format` to apply the formatters installed in your checkout.
 
-3. **Install dependencies:**
+`make check` also runs the following checks when their tooling is present.
 
-   You will have to install both the dependencies for the front-end and the server. To do this run in the project root:
+- In Node packages with a `biome.json`, use `npm run lint`, `npm run format:check` and `npm run typecheck` for Biome and TypeScript 7. Write frontend and Playwright code as TypeScript ES modules for Node 26. The original frontend only provides `npm run lint`.
+- In checkouts with `server/tests/` and the Python development dependencies, run `uv run --locked ruff check`, `uv run --locked ruff format --check`, `uv run --locked ty check` and `uv run --locked pytest` from `server/`. The root checks include the Python browser fixture when present.
 
-   ```bash
-   make sync
-   ```
+On branches with `e2e/`, the browser suite runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
 
-4. **Run the app:**
+```sh
+cd e2e
+npm exec --no -- playwright install --with-deps chromium
+npm test
+```
 
-   ```bash
-   make serve
-   ```
+## Continuous delivery
 
-   The app will be available at [`http://localhost:3000`](http://localhost:3000).
+GitHub Actions checks pull requests, merge groups and pushes to `main`. It starts the packaged production frontend and checks the home page. The browser suite runs against the development server to exercise React Strict Mode. Successful builds on `main` provide a `voice-agent-<commit>` artifact for 14 days. The archive includes the source, lockfiles and production Next.js build.
+
+1. Download and unzip the artifact from the workflow run.
+2. Run `tar -xzf sample.tar.gz` in a new directory, set `OPENAI_API_KEY` and run `make sync`.
+3. Run `cd server && uv run --locked uvicorn server:app` and `cd frontend && npm start -- --hostname 127.0.0.1` in separate terminals.
+4. Visit [localhost:3000](http://localhost:3000).
 
 ## Contributing
 
