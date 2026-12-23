@@ -224,10 +224,7 @@ def test_invalid_messages_do_not_poison_connection(
         assert len(receive_turn(ws)[-1]["inputs"]) == 2
 
 
-def test_bad_frames_reset_and_overflow_discard_audio(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(utils, "MAX_AUDIO_BYTES", 4)
+def test_bad_frames_and_reset(client: TestClient) -> None:
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         ws.send_text("{")
         assert ws.receive_json()["type"] == "error"
@@ -238,14 +235,41 @@ def test_bad_frames_reset_and_overflow_discard_audio(
         ws.send_bytes(b"binary")
         assert ws.receive_json()["type"] == "error"
         ws.send_json(audio(b"12"))
-        ws.send_json(audio(b"3456"))
-        assert "too long" in ws.receive_json()["message"]
-        ws.send_json(COMMIT)
-        assert "No audio" in ws.receive_json()["message"]
-        ws.send_json(audio(b"12"))
         ws.send_json(RESET)
         ws.send_json(COMMIT)
         assert "No audio" in ws.receive_json()["message"]
+
+
+@pytest.mark.parametrize("boundary", [COMMIT, RESET], ids=["commit", "reset"])
+@pytest.mark.parametrize(
+    "chunks", [(b"12", b"3456"), (b"123456",)], ids=["split", "first"]
+)
+def test_overflow_discards_tail_until_commit_or_reset(
+    client: TestClient,
+    model: ScriptedModel,
+    monkeypatch: pytest.MonkeyPatch,
+    boundary: dict,
+    chunks: tuple[bytes, ...],
+) -> None:
+    monkeypatch.setattr(utils, "MAX_AUDIO_BYTES", 4)
+    stt = ScriptedSTTModel(["Next turn"])
+    tts = ScriptedTTSModel([[b"OK"]])
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
+    model.enqueue([assistant_message("OK.")])
+    with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+        for chunk in chunks:
+            ws.send_json(audio(chunk))
+        assert "too long" in ws.receive_json()["message"]
+        ws.send_json(audio(b"78"))  # Still part of the rejected recording.
+        ws.send_json(boundary)
+
+        ws.send_json(audio(b"next"))
+        ws.send_json(COMMIT)
+        while (event := ws.receive_json())["type"] != "audio.done":
+            assert event["type"] != "error", event
+        assert [call.input.buffer.tobytes() for call in stt.calls] == [b"next"]
+    model.assert_complete()
 
 
 def test_failed_turn_rolls_back_and_redacts_error(

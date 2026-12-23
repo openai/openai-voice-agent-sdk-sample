@@ -69,7 +69,8 @@ class Workflow(VoiceWorkflowBase):
         self.reset()
 
     def reset(self) -> None:
-        self.audio = bytearray()
+        # None means this recording was rejected. Ignore its tail until commit or reset.
+        self.audio: bytearray | None = bytearray()
         self.history: list[TResponseInputItem] = []
         self.agent = starting_agent
 
@@ -145,26 +146,37 @@ class Workflow(VoiceWorkflowBase):
         await self.websocket.send_json({"type": "audio.done"})
 
     async def handle(self, frame: str | None) -> None:
+        message: dict = {}
         try:
-            match parse_message(frame):
+            message = parse_message(frame)
+            match message:
                 case {"type": "history.update", "inputs": [], "reset_agent": True}:
                     self.reset()
                 case {"type": "history.update", "inputs": list() as inputs}:
                     if text := user_input(inputs):
-                        self.audio = bytearray()
+                        if self.audio is not None:
+                            self.audio.clear()
                         async for _ in self.run(text):
                             pass  # Only voice needs to forward the deltas to TTS.
-                case {"type": "input_audio_buffer.append", "delta": str() as delta}:
+                case {"type": "input_audio_buffer.append"}:
+                    if self.audio is None:
+                        return
+                    delta = message.get("delta")
+                    if not isinstance(delta, str):
+                        raise InvalidMessage("Expected base64 audio.")
                     append_audio(self.audio, delta)
                 case {"type": "input_audio_buffer.commit"}:
-                    if not self.audio:
-                        raise InvalidMessage("No audio to process.")
                     buffer, self.audio = self.audio, bytearray()
+                    if buffer is None:
+                        return  # The rejected append already reported the failure.
+                    if not buffer:
+                        raise InvalidMessage("No audio to process.")
                     await self.run_audio(buffer)
                 case _:
                     raise InvalidMessage("Invalid message.")
         except InvalidMessage as error:
-            self.audio = bytearray()
+            if self.audio or message.get("type") == "input_audio_buffer.append":
+                self.audio = None
             await self.send_error(str(error))
         except (AgentsException, OpenAIError, TimeoutError) as error:
             logger.error("Agent turn failed (%s)", type(error).__name__)
