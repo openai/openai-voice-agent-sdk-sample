@@ -42,7 +42,8 @@ jobs:
           test -s frontend/.next/BUILD_ID
           git archive --format=tar -o sample.tar HEAD -- \
             LICENSE README.md Makefile .env.example frontend server
-          tar --append --file=sample.tar --exclude=frontend/.next/cache frontend/.next
+          tar --append --file=sample.tar \
+            --exclude=frontend/.next/cache --exclude=frontend/.next/dev frontend/.next
           gzip sample.tar
       - name: Smoke-test the packaged frontend
         run: |
