@@ -21,7 +21,7 @@ This app is meant to be used as a starting point to build a conversational assis
 - OpenAI API key
   - If you're new to the OpenAI API, [sign up for an account](https://platform.openai.com/signup).
   - Follow the [Quickstart](https://platform.openai.com/docs/quickstart) to retrieve your API key.
-- Node.js 24 LTS and npm
+- Node.js 22 LTS (22.13 or newer) with npm 10
 - [uv](https://docs.astral.sh/uv/) 0.14.0 or newer for Python and server dependencies
 
 ## Run locally
