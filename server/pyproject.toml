@@ -1,14 +1,29 @@
 [project]
 name = "openai-voice-agents-sdk-sample"
 version = "0.1.0"
-description = "Example python backend server for the Agents SDK"
+description = "Example Python backend server for the Agents SDK"
 readme = "../README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi[standard]>=0.115.11",
-    "numpy>=2.2.3",
-    "openai>=1.68.2",
-    "openai-agents[voice]>=0.0.6",
-    "python-dotenv>=1.0.1",
-    "uvicorn>=0.34.0",
+    "fastapi>=0.168.1",
+    "numpy>=2.4.6",
+    "openai>=3.76.1",
+    "openai-agents[voice]>=0.27.0",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.57.0",
 ]
+
+[dependency-groups]
+dev = [
+    "httpx2[socks]>=2.18.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "UP", "ASYNC"]

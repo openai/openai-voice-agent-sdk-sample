@@ -21,6 +21,7 @@ export function useWebsocket({
   const [agentName, setAgentName] = useState<string | null>(null);
   const websocket = useRef<WebSocket | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const ws = new WebSocket(url);
@@ -37,8 +38,17 @@ export function useWebsocket({
     });
     ws.addEventListener("message", (event) => {
       const data = JSON.parse(event.data);
-      if (data.type === "history.updated") {
-        if (data.inputs[data.inputs.length - 1].role !== "user") {
+      if (data.type === "error") {
+        // Roll back the optimistic text or partial response to the last committed turn.
+        if (Array.isArray(data.inputs)) setHistory(data.inputs);
+        setError(
+          typeof data.message === "string"
+            ? data.message
+            : "Could not complete this turn."
+        );
+        setIsLoading(false);
+      } else if (data.type === "history.updated") {
+        if (data.reason === "response.done") {
           setIsLoading(false);
         }
         setHistory(data.inputs);
@@ -67,6 +77,7 @@ export function useWebsocket({
   }, []);
 
   function sendTextMessage(message: string) {
+    setError(null);
     setIsLoading(true);
     const newHistory = [
       ...history,
@@ -86,6 +97,7 @@ export function useWebsocket({
   }
 
   function resetHistory() {
+    setError(null);
     setHistory([]);
     setIsLoading(false);
     setAgentName(null);
@@ -101,6 +113,7 @@ export function useWebsocket({
     if (!websocket.current) {
       throw new Error("Websocket not connected");
     }
+    setError(null);
     websocket.current.send(
       JSON.stringify({
         type: "history.update",
@@ -128,5 +141,6 @@ export function useWebsocket({
     resetHistory,
     agentName,
     isLoading,
+    error,
   };
 }
