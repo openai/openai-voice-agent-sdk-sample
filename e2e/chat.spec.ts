@@ -115,6 +115,57 @@ test("denying microphone access leaves text chat available", async ({
   await expect(page.getByText("Reply 1: hello")).toBeVisible();
 });
 
+test("a failed turn rolls back and permits retry on the same socket", async ({
+  page,
+}) => {
+  const history = [{ role: "user", type: "message", content: "kept" }];
+  const attempts: string[][] = [];
+  let connections = 0;
+  await page.routeWebSocket("ws://127.0.0.1:8100/ws", (socket) => {
+    let active = false;
+    socket.onMessage((frame) => {
+      if (!active) connections++;
+      active = true;
+      const { inputs }: { inputs: typeof history } = JSON.parse(
+        frame.toString()
+      );
+      attempts.push(inputs.map((item) => item.content));
+      if (attempts.length === 2) {
+        socket.send(
+          JSON.stringify({
+            type: "error",
+            message: "Turn failed",
+            inputs: history,
+          })
+        );
+      } else {
+        socket.send(
+          JSON.stringify({
+            type: "history.updated",
+            reason: "response.done",
+            inputs,
+          })
+        );
+      }
+    });
+  });
+
+  const { input, send } = await openChat(page);
+  await input.fill("kept");
+  await send.click();
+  await input.fill("rejected");
+  await send.click();
+  await expect(page.getByText("Turn failed")).toBeVisible();
+  await expect(page.getByText("rejected")).toHaveCount(0);
+  await expect(page.getByText("kept")).toBeVisible();
+  await input.fill("retry");
+  await send.click();
+  await expect.poll(() => attempts.length).toBe(3);
+  await expect(page.getByText("Turn failed")).toHaveCount(0);
+  expect(attempts[2]).toEqual(["kept", "retry"]);
+  expect(connections).toBe(1);
+});
+
 test("rejected and malformed frames let the user recover", async ({ page }) => {
   let reconnect = false;
   await page.routeWebSocket("ws://127.0.0.1:8100/ws", (socket) => {
