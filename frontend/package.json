@@ -38,7 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "concurrently": "^10.1.0",
-    "openai": "^7.82.0",
+    "openai": "^7.82.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
   }
