@@ -19,6 +19,7 @@ export function AudioPlayback({
     >
       {playbackFrequencies.map((frequency: number, index: number) => (
         <motion.div
+          // biome-ignore lint/suspicious/noArrayIndexKey: Each bar represents a fixed frequency bin.
           key={index}
           className={cn("w-[4px] sm:w-[6px] rounded", itemClassName)}
           initial={{ height: 0 }}

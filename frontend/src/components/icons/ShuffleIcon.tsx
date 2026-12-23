@@ -1,7 +1,8 @@
-import * as React from "react";
+import type * as React from "react";
 
 const ShuffleIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
+    aria-hidden="true"
     width={12}
     height={12}
     fill="currentcolor"

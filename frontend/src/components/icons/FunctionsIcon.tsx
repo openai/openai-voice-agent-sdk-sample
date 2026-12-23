@@ -1,7 +1,8 @@
-import * as React from "react";
+import type * as React from "react";
 
 const FunctionsIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
+    aria-hidden="true"
     xmlns="http://www.w3.org/2000/svg"
     fill="currentColor"
     {...props}

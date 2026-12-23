@@ -1,4 +1,3 @@
-import React from "react";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
 import { coy } from "react-syntax-highlighter/dist/esm/styles/prism";
@@ -6,7 +5,7 @@ import { coy } from "react-syntax-highlighter/dist/esm/styles/prism";
 import ClockIcon from "@/components/icons/ClockIcon";
 import FunctionsIcon from "@/components/icons/FunctionsIcon";
 import { HandoffMessage } from "@/components/messages/HandoffMessage";
-import { ToolCall } from "@/lib/types";
+import type { ToolCall } from "@/lib/types";
 
 SyntaxHighlighter.registerLanguage("json", json);
 

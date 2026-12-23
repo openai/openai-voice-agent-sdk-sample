@@ -69,4 +69,4 @@ const AudioChat = ({
   );
 };
 
-export default AudioChat;
+export default React.memo(AudioChat);

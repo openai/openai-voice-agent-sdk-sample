@@ -1,7 +1,5 @@
-import React from "react";
-
 import ShuffleIcon from "@/components/icons/ShuffleIcon";
-import { ToolCall } from "@/lib/types";
+import type { ToolCall } from "@/lib/types";
 
 type HandoffMessageProps = {
   message: ToolCall;

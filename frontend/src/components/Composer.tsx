@@ -23,7 +23,9 @@ export function Composer({
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+      if (prompt) {
+        textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+      }
     }
   }, [prompt]);
 
@@ -53,6 +55,7 @@ export function Composer({
             size="iconSmall"
             className="mb-1 me-1"
             variant="primary"
+            aria-label="Send message"
             onClick={onSubmit}
             disabled={isLoading || prompt.trim() === ""}
           >

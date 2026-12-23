@@ -1,7 +1,7 @@
 import { FunctionCallMessage } from "@/components/messages/FunctionCallMessage";
 import { TextMessage } from "@/components/messages/TextMessage";
 import { WebSearchMessage } from "@/components/messages/WebSearchMessage";
-import { Message } from "@/lib/types";
+import type { Message } from "@/lib/types";
 
 type MessageBubbleProps = {
   message: Message;

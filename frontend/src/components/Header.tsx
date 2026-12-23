@@ -108,6 +108,7 @@ export function Header({
                   <Button
                     variant="primary"
                     size="iconTiny"
+                    aria-label="Stop playback"
                     onClick={stopPlaying}
                   >
                     <PauseIcon />
