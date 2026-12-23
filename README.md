@@ -21,44 +21,46 @@ This app is meant to be used as a starting point to build a conversational assis
 - OpenAI API key
   - If you're new to the OpenAI API, [sign up for an account](https://platform.openai.com/signup).
   - Follow the [Quickstart](https://platform.openai.com/docs/quickstart) to retrieve your API key.
-- Node.js and npm
-- `uv` installed on your system
+- Node.js 24 LTS and npm
+- [uv](https://docs.astral.sh/uv/) 0.14.0 or newer for Python and server dependencies
 
-## How to use
+## Run locally
 
-1. **Set the OpenAI API key:**
+Clone the repository and install both applications from their lockfiles.
 
-   2 options:
+```sh
+git clone https://github.com/openai/openai-voice-agent-sdk-sample.git
+cd openai-voice-agent-sdk-sample
+make sync
+```
 
-   - Set the `OPENAI_API_KEY` environment variable [globally in your system](https://platform.openai.com/docs/libraries#create-and-export-an-api-key)
-   - Set the `OPENAI_API_KEY` environment variable in the project: Create a `.env` file at the root of the project and add the following line (see `.env.example` for reference):
+Set `OPENAI_API_KEY` in your shell or copy `.env.example` to `.env` at the repository root and set the key there. Keep the key on the server. The sample has no user authentication or spending limits, so keep both services local.
 
-   ```bash
-   OPENAI_API_KEY=<your_api_key>
-   ```
+Run `make serve` and visit [localhost:3000](http://localhost:3000). The browser connects to `ws://localhost:8000/ws`. Use `NEXT_PUBLIC_WEBSOCKET_ENDPOINT` in the frontend environment to change the WebSocket URL. If you change the frontend port or host, set `FRONTEND_ORIGIN` on the server to the exact browser origin, including scheme and port.
 
-2. **Clone the Repository:**
+## Checks
 
-   ```bash
-   git clone https://github.com/openai/openai-voice-agent-sdk-sample.git
-   cd openai-voice-agent-sdk-sample/ 
-   ```
+Run `make check` after `make sync` to check the frontend and server. Build the production frontend with `npm run build --prefix frontend`.
 
-3. **Install dependencies:**
+To apply formatting locally with the frontend and server development tools installed, run `npm run format --prefix frontend` and `uv run --directory server --locked ruff format .`.
 
-   You will have to install both the dependencies for the front-end and the server. To do this run in the project root:
+The browser suite in `e2e/` runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
 
-   ```bash
-   make sync
-   ```
+```sh
+cd e2e
+npm ci
+npx playwright install --with-deps chromium
+npm test
+```
 
-4. **Run the app:**
+## Continuous delivery
 
-   ```bash
-   make serve
-   ```
+GitHub Actions checks pull requests, merge groups and pushes to `main`. Successful builds on `main` provide a `voice-agent-<commit>` artifact for 14 days. The archive includes the source, lockfiles and production Next.js build.
 
-   The app will be available at [`http://localhost:3000`](http://localhost:3000).
+1. Download and unzip the artifact from the workflow run.
+2. Run `tar -xzf sample.tar.gz` in a new directory, set `OPENAI_API_KEY` and run `make sync`.
+3. Run `cd server && uv run --locked uvicorn server:app` and `cd frontend && npm start -- --hostname 127.0.0.1` in separate terminals.
+4. Visit [localhost:3000](http://localhost:3000).
 
 ## Contributing
 

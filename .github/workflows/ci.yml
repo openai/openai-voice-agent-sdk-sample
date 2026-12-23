@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      OPENAI_AGENTS_DISABLE_TRACING: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: make sync
+      - run: make check
+      - run: npm run build --prefix frontend
+      # Package before the browser suite starts the development server.
+      - name: Package the production build
+        run: |
+          test -s frontend/.next/BUILD_ID
+          git archive --format=tar -o sample.tar HEAD -- \
+            LICENSE README.md Makefile .env.example frontend server
+          tar --append --file=sample.tar --exclude=frontend/.next/cache frontend/.next
+          gzip sample.tar
+      - name: Run browser tests
+        if: hashFiles('e2e/package.json') != ''
+        run: |
+          npm ci --prefix e2e
+          cd e2e
+          npx --no-install playwright install --with-deps chromium
+          npm test
+      - name: Deliver the tested build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voice-agent-${{ github.sha }}
+          path: sample.tar.gz
+          if-no-files-found: error
+          retention-days: 14
