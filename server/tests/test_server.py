@@ -1,15 +1,18 @@
 import asyncio
 import base64
+from collections.abc import Iterator
 from threading import Event
+from typing import Never
 
 import pytest
 from agents import set_tracing_disabled
-from agents.testing import ScriptedModel, assistant_message, function_call
+from agents.testing import ModelCall, ScriptedModel, assistant_message, function_call
 from agents.voice import OpenAIVoiceModelProvider
 from agents.voice.testing import ScriptedSTTModel, ScriptedTTSModel
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from openai import OpenAIError
+from starlette.testclient import WebSocketTestSession
 
 import server
 from app import agent_config, utils
@@ -19,21 +22,21 @@ COMMIT = {"type": "input_audio_buffer.commit"}
 RESET = {"type": "history.update", "inputs": [], "reset_agent": True}
 
 
-def text(value, *history):
+def text(value: object, *history: dict) -> dict:
     return {
         "type": "history.update",
         "inputs": [*history, {"type": "message", "role": "user", "content": value}],
     }
 
 
-def audio(data):
+def audio(data: bytes) -> dict:
     return {
         "type": "input_audio_buffer.append",
         "delta": base64.b64encode(data).decode("ascii"),
     }
 
 
-def receive_turn(ws):
+def receive_turn(ws: WebSocketTestSession) -> list[dict]:
     events = []
     while True:
         event = ws.receive_json()
@@ -44,7 +47,7 @@ def receive_turn(ws):
 
 
 @pytest.fixture(autouse=True)
-def model(monkeypatch):
+def model(monkeypatch: pytest.MonkeyPatch) -> ScriptedModel:
     # Keep the real SDK runner, tools and voice pipeline. Replace only providers.
     set_tracing_disabled(True)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -60,13 +63,13 @@ def model(monkeypatch):
 
 
 @pytest.fixture
-def client():
+def client() -> Iterator[TestClient]:
     with TestClient(server.app) as client:
         yield client
 
 
 @pytest.mark.parametrize("origin", [None, "null", "http://localhost:3000.example.org"])
-def test_untrusted_origin_rejected(client, origin):
+def test_untrusted_origin_rejected(client: TestClient, origin: str | None) -> None:
     headers = {"origin": origin} if origin else {}
     with (
         pytest.raises(WebSocketDisconnect) as rejected,
@@ -76,7 +79,9 @@ def test_untrusted_origin_rejected(client, origin):
     assert rejected.value.code == 1008
 
 
-def test_custom_origin_replaces_defaults(client, monkeypatch):
+def test_custom_origin_replaces_defaults(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("FRONTEND_ORIGIN", "https://example.org")
     with (
         pytest.raises(WebSocketDisconnect),
@@ -90,7 +95,9 @@ def test_custom_origin_replaces_defaults(client, monkeypatch):
         assert ws.receive_json()["type"] == "error"
 
 
-def test_handoff_tool_call_history_and_reset(client, model):
+def test_handoff_tool_call_history_and_reset(
+    client: TestClient, model: ScriptedModel
+) -> None:
     model.extend(
         [
             [
@@ -128,6 +135,7 @@ def test_handoff_tool_call_history_and_reset(client, model):
         ws.send_json(text("Thanks", fake))
         second = receive_turn(ws)
         assert second[0]["inputs"][:-1] == done["inputs"]
+        assert model.last_call is not None
         assert model.last_call.input[:-1] == done["inputs"]
         assert second[-1]["agent_name"] == "Customer Support Agent"
 
@@ -139,7 +147,9 @@ def test_handoff_tool_call_history_and_reset(client, model):
     model.assert_complete()
 
 
-def test_audio_roundtrip_and_second_turn(client, model, monkeypatch):
+def test_audio_roundtrip_and_second_turn(
+    client: TestClient, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
     stt = ScriptedSTTModel(["Hello", "Again"])
     pcm = b"\x01\x80\xff\x7f"
     tts = ScriptedTTSModel([[pcm], [pcm]])
@@ -166,6 +176,7 @@ def test_audio_roundtrip_and_second_turn(client, model, monkeypatch):
             assert output == pcm
             assert stt.calls[-1].input.buffer.tobytes() == pcm
             assert not stt.calls[-1].trace_include_sensitive_audio_data
+    assert model.last_call is not None
     assert [
         item.get("content")
         for item in model.last_call.input
@@ -194,7 +205,9 @@ def test_audio_roundtrip_and_second_turn(client, model, monkeypatch):
         COMMIT,
     ],
 )
-def test_invalid_messages_do_not_poison_connection(client, model, message):
+def test_invalid_messages_do_not_poison_connection(
+    client: TestClient, model: ScriptedModel, message: object
+) -> None:
     model.enqueue([assistant_message("OK")])
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         ws.send_json(message)
@@ -205,7 +218,9 @@ def test_invalid_messages_do_not_poison_connection(client, model, message):
         assert len(receive_turn(ws)[-1]["inputs"]) == 2
 
 
-def test_bad_frames_reset_and_overflow_discard_audio(client, monkeypatch):
+def test_bad_frames_reset_and_overflow_discard_audio(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(utils, "MAX_AUDIO_BYTES", 4)
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         ws.send_text("{")
@@ -227,7 +242,9 @@ def test_bad_frames_reset_and_overflow_discard_audio(client, monkeypatch):
         assert "No audio" in ws.receive_json()["message"]
 
 
-def test_failed_turn_rolls_back_and_redacts_error(client, model):
+def test_failed_turn_rolls_back_and_redacts_error(
+    client: TestClient, model: ScriptedModel
+) -> None:
     model.extend([OpenAIError("sensitive"), [assistant_message("Recovered.")]])
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         ws.send_json(text("Fail"))
@@ -240,13 +257,15 @@ def test_failed_turn_rolls_back_and_redacts_error(client, model):
         assert receive_turn(ws)[0]["inputs"] == text("Retry")["inputs"]
 
 
-def test_disconnect_cancels_pending_model_request(client, model):
+def test_disconnect_cancels_pending_model_request(
+    client: TestClient, model: ScriptedModel
+) -> None:
     started, finished = Event(), Event()
 
-    async def wait_for_cancel(call):
+    async def wait_for_cancel(call: ModelCall) -> Never:
         started.set()
         try:
-            await asyncio.Future()
+            await asyncio.Future[Never]()
         finally:
             finished.set()
 
@@ -258,7 +277,9 @@ def test_disconnect_cancels_pending_model_request(client, model):
     assert finished.wait(5)
 
 
-def test_voice_errors_clear_audio_and_allow_retry(client, model, monkeypatch):
+def test_voice_errors_clear_audio_and_allow_retry(
+    client: TestClient, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
     stt = ScriptedSTTModel([OpenAIError("private"), "Retry"])
     tts = ScriptedTTSModel([OpenAIError("private")])
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)

@@ -1,9 +1,10 @@
 import asyncio
 import os
-from collections.abc import AsyncIterator
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from logging import getLogger
 from pathlib import Path
+from typing import TypeVar
 
 import numpy as np
 from agents import (
@@ -42,6 +43,21 @@ app = FastAPI()
 logger = getLogger(__name__)
 
 
+Event = TypeVar("Event")
+
+
+@asynccontextmanager
+async def managed_stream(
+    stream: AsyncIterator[Event],
+) -> AsyncGenerator[AsyncIterator[Event], None]:
+    # The SDK promises only AsyncIterator. Close its generators promptly on disconnect.
+    try:
+        yield stream
+    finally:
+        if isinstance(stream, AsyncGenerator):
+            await stream.aclose()
+
+
 class Workflow(VoiceWorkflowBase):
     """One conversation per socket, shared by text and voice turns."""
 
@@ -64,12 +80,12 @@ class Workflow(VoiceWorkflowBase):
             }
         )
 
-    async def run(self, input_text: str) -> AsyncIterator[str]:
+    async def run(self, transcription: str) -> AsyncIterator[str]:
         # Only commit a turn once the runner has completed. Keep streamed display
         # items separate from the runner's input so tools never appear twice.
         items: list[TResponseInputItem] = [
             *self.history,
-            {"type": "message", "role": "user", "content": input_text},
+            {"type": "message", "role": "user", "content": transcription},
         ]
         await self.update(items, "user.input")
         output = Runner.run_streamed(
@@ -78,7 +94,7 @@ class Workflow(VoiceWorkflowBase):
             run_config=RunConfig(trace_include_sensitive_data=False),
         )
         partial = ""
-        async with aclosing(output.stream_events()) as events:
+        async with managed_stream(output.stream_events()) as events:
             try:
                 async for event in events:
                     if isinstance(event, RunItemStreamEvent):
@@ -119,7 +135,7 @@ class Workflow(VoiceWorkflowBase):
             ),
         )
         output = await pipeline.run(AudioInput(np.frombuffer(buffer, dtype="<i2")))
-        async with aclosing(output.stream()) as events:
+        async with managed_stream(output.stream()) as events:
             async for event in events:
                 if isinstance(event, VoiceStreamEventAudio) and event.data is not None:
                     await self.websocket.send_json(audio_event(event.data))
