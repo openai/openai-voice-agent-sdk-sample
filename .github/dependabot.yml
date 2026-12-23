@@ -28,6 +28,14 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Dependabot pins one NumPy version across the lock. Python 3.11 needs
+    # 2.4.x while 3.12+ uses 2.5.x. Refresh both with uv lock --upgrade-package numpy
+    # in server/ and remove this exception when the lock has a single NumPy version.
+    ignore:
+      - dependency-name: numpy
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
     groups:
       python:
         update-types: [minor, patch]
