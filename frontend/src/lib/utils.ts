@@ -49,7 +49,7 @@ export function base64ToArrayBuffer(base64: string) {
 /**
  * Cache for normalized audio data
  */
-const dataMap = new WeakMap();
+const dataMap = new WeakMap<Float32Array, Map<string, number[]>>();
 
 /**
  * Normalizes a Float32Array to Array(m): We use this to draw amplitudes on a graph
@@ -62,23 +62,27 @@ export const normalizeArray = (
   downsamplePeaks: boolean = false,
   memoize: boolean = false
 ) => {
-  let cache, mKey, dKey;
-  if (memoize) {
-    mKey = m.toString();
-    dKey = downsamplePeaks.toString();
-    cache = dataMap.has(data) ? dataMap.get(data) : {};
-    dataMap.set(data, cache);
-    cache[mKey] = cache[mKey] || {};
-    if (cache[mKey][dKey]) {
-      return cache[mKey][dKey];
-    }
-  }
+  if (!memoize) return resample(data, m, downsamplePeaks);
+
+  const cache = dataMap.get(data) ?? new Map<string, number[]>();
+  const key = `${m}:${downsamplePeaks}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  const result = resample(data, m, downsamplePeaks);
+  cache.set(key, result);
+  dataMap.set(data, cache);
+  return result;
+};
+
+function resample(data: Float32Array, m: number, downsamplePeaks: boolean) {
   const n = data.length;
-  const result = new Array(m);
+  const result = new Array<number>(m);
+  if (n === 0 || m === 0) return result.fill(0);
   if (m <= n) {
     // Downsampling
     result.fill(0);
-    const count = new Array(m).fill(0);
+    const count = new Array<number>(m).fill(0);
     for (let i = 0; i < n; i++) {
       const index = Math.floor(i * (m / n));
       if (downsamplePeaks) {
@@ -107,8 +111,5 @@ export const normalizeArray = (
       }
     }
   }
-  if (memoize) {
-    cache[mKey as string][dKey as string] = result;
-  }
   return result;
-};
+}

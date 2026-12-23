@@ -1,5 +1,4 @@
-import { ResponseFunctionWebSearch } from "openai/resources/responses/responses.mjs";
-import React from "react";
+import type { ResponseFunctionWebSearch } from "openai/resources/responses/responses";
 
 import WebSearchIcon from "@/components/icons/WebSearchIcon";
 

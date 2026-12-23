@@ -16,7 +16,7 @@ export function ChatHistory({ messages, isLoading }: ChatDialogProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Scrolls the dummy element into view when messages change.
+    if (!messages.length) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 

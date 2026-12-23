@@ -1,19 +1,25 @@
-import React from "react";
-
 import ShuffleIcon from "@/components/icons/ShuffleIcon";
-import { ToolCall } from "@/lib/types";
+import type { ToolCall } from "@/lib/types";
 
 type HandoffMessageProps = {
   message: ToolCall;
+  output?: string;
 };
 
-export function HandoffMessage({ message }: HandoffMessageProps) {
-  let agentName: string;
-  if (message?.output) {
-    agentName = message?.output?.match(/'assistant':\s*'([^']+)'/)?.[1] || "";
-  } else {
-    agentName = message.name;
+function getAssistantName(output: string) {
+  try {
+    const name = JSON.parse(output)?.assistant;
+    return typeof name === "string" ? name : undefined;
+  } catch {
+    // Older versions of the SDK return a Python dictionary representation.
+    return output.match(/'assistant':\s*'([^']+)'/)?.[1];
   }
+}
+
+export function HandoffMessage({ message, output }: HandoffMessageProps) {
+  const agentName =
+    (output && getAssistantName(output)) ||
+    message.name.replace(/^transfer_to_/, "").replaceAll("_", " ");
 
   return (
     <div className="flex flex-col w-[70%] relative mb-[-8px]">

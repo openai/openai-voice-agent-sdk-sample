@@ -1,7 +1,8 @@
-import * as React from "react";
+import type * as React from "react";
 
 const WriteIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
+    aria-hidden="true"
     width={24}
     height={24}
     fill="none"
