@@ -20,11 +20,16 @@ export function arrayBufferToBase64(
 ) {
   if (arrayBuffer instanceof Float32Array) {
     arrayBuffer = floatTo16BitPCM(arrayBuffer);
-  } else if (arrayBuffer instanceof Int16Array) {
-    arrayBuffer = arrayBuffer.buffer;
   }
   let binary = "";
-  const bytes = new Uint8Array(arrayBuffer);
+  const bytes =
+    arrayBuffer instanceof Int16Array
+      ? new Uint8Array(
+          arrayBuffer.buffer,
+          arrayBuffer.byteOffset,
+          arrayBuffer.byteLength
+        )
+      : new Uint8Array(arrayBuffer);
   const chunkSize = 0x8000; // 32KB chunk size
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.subarray(i, i + chunkSize);
