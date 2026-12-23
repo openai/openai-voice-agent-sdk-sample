@@ -1,5 +1,6 @@
 import React from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
+import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
 import { coy } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 import ClockIcon from "@/components/icons/ClockIcon";
@@ -7,23 +8,34 @@ import FunctionsIcon from "@/components/icons/FunctionsIcon";
 import { HandoffMessage } from "@/components/messages/HandoffMessage";
 import { ToolCall } from "@/lib/types";
 
+SyntaxHighlighter.registerLanguage("json", json);
+
+function formatJson(value: string) {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    // Tool arguments can be incomplete while streaming. Results can be plain text.
+    return value;
+  }
+}
+
 type FunctionCallMessageProps = {
   message: ToolCall;
 };
 
 export function FunctionCallMessage({ message }: FunctionCallMessageProps) {
+  const output = Array.isArray(message.output)
+    ? message.output
+        .map((part) =>
+          part.type === "input_text" ? part.text : `[${part.type}]`
+        )
+        .join("\n")
+    : message.output;
+
   if (message.name.startsWith("transfer_to_")) {
-    return <HandoffMessage message={message} />;
+    return <HandoffMessage message={message} output={output} />;
   }
 
-  let output = message?.output;
-  try {
-    if (message.output) {
-      output = JSON.stringify(JSON.parse(message.output), null, 2);
-    }
-  } catch {
-    output = message.output;
-  }
   return (
     <div className="flex flex-col w-[70%] relative mb-[-8px]">
       <div>
@@ -52,11 +64,11 @@ export function FunctionCallMessage({ message }: FunctionCallMessageProps) {
                 language="json"
                 style={coy}
               >
-                {JSON.stringify(JSON.parse(message.arguments), null, 2)}
+                {formatJson(message.arguments)}
               </SyntaxHighlighter>
             </div>
             <div className="max-h-80 overflow-y-scroll mx-6 p-2 text-xs">
-              {output ? (
+              {output !== undefined ? (
                 <SyntaxHighlighter
                   customStyle={{
                     backgroundColor: "#fafafa",
@@ -67,7 +79,7 @@ export function FunctionCallMessage({ message }: FunctionCallMessageProps) {
                   language="json"
                   style={coy}
                 >
-                  {output}
+                  {formatJson(output)}
                 </SyntaxHighlighter>
               ) : (
                 <div className="text-zinc-500 flex items-center gap-2 py-2">

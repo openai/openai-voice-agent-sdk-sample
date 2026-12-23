@@ -1,6 +1,3 @@
-import { ResponseFunctionWebSearch } from "openai/resources/responses/responses.mjs";
-import React from "react";
-
 import { FunctionCallMessage } from "@/components/messages/FunctionCallMessage";
 import { TextMessage } from "@/components/messages/TextMessage";
 import { WebSearchMessage } from "@/components/messages/WebSearchMessage";
@@ -23,26 +20,30 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           file_search_call: {message.queries.join(", ")}
         </div>
       );
-    case "message":
-      if (Array.isArray(message.content)) {
-        const content = message.content[0];
-        if (content.type === "output_text") {
-          const isUser = message.role === "user";
-          return <TextMessage text={content.text} isUser={isUser} />;
-        } else if (content.type === "refusal") {
-          return null;
-        }
-      } else if (typeof message.content === "string") {
-        const isUser = message.role === "user";
-        return <TextMessage text={message.content} isUser={isUser} />;
-      }
-      return null;
+    case "message": {
+      const text = Array.isArray(message.content)
+        ? message.content
+            .map((part) => {
+              switch (part?.type) {
+                case "input_text":
+                case "output_text":
+                  return part.text;
+                case "refusal":
+                  return part.refusal;
+                default:
+                  return "";
+              }
+            })
+            .filter(Boolean)
+            .join("\n\n")
+        : message.content;
+      return text ? (
+        <TextMessage text={text} isUser={message.role === "user"} />
+      ) : null;
+    }
     case "web_search_call":
-      return (
-        <WebSearchMessage message={message as ResponseFunctionWebSearch} />
-      );
+      return <WebSearchMessage message={message} />;
     default:
-      console.log("Unknown message type", message);
       return null;
   }
 }
