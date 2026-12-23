@@ -21,7 +21,7 @@ This app is meant to be used as a starting point to build a conversational assis
 - OpenAI API key
   - If you're new to the OpenAI API, [sign up for an account](https://platform.openai.com/signup).
   - Follow the [Quickstart](https://platform.openai.com/docs/quickstart) to retrieve your API key.
-- Node.js 22 LTS (22.13 or newer) with npm 10
+- Node.js 26 with npm (see `.node-version`)
 - [uv](https://docs.astral.sh/uv/) 0.14.0 or newer for Python and server dependencies
 
 ## Run locally
@@ -40,16 +40,16 @@ Run `make serve` and visit [localhost:3000](http://localhost:3000). The browser 
 
 ## Checks
 
-Run `make check` after `make sync` to check the frontend and server. Build the production frontend with `npm run build --prefix frontend`.
+Run `make check` after `make sync` to run the checks available in your checkout. Use `make format` to apply formatting and `npm run build --prefix frontend` to build the production frontend.
 
-For checkouts with the Prettier and Ruff development dependencies, run `npm run format --prefix frontend` and `uv run --directory server --locked ruff format .`.
+- Write frontend and Playwright code as TypeScript ES modules. Both packages target Node 26 and use TypeScript 7 for type checking and Biome for linting and formatting. Run `npm run typecheck`, `npm run lint` or `npm run format:check` inside either package.
+- Use uv to manage Python dependencies. From `server/`, run `uv run --locked ruff check`, `uv run --locked ruff format --check`, `uv run --locked ty check` and `uv run --locked pytest`. The root checks include the Python browser fixture when present.
 
 On branches with `e2e/`, the browser suite runs Next.js and FastAPI on loopback ports 3100 and 8100. It uses Chromium's simulated microphone and replaces upstream model calls. No API key is required. Run these commands from the repository root after `make sync`.
 
 ```sh
 cd e2e
-npm ci
-npx playwright install --with-deps chromium
+npm exec --no -- playwright install --with-deps chromium
 npm test
 ```
 

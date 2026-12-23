@@ -27,12 +27,21 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
           enable-cache: false
+      - name: Require TypeScript sources and ES modules
+        if: hashFiles('frontend/biome.json') != ''
+        run: |
+          legacy=$(git ls-files -- '*.js' '*.jsx' '*.mjs' '*.cjs' '*.cts')
+          if [ -n "$legacy" ]; then
+            echo "Convert these files to TypeScript ES modules"
+            echo "$legacy"
+            exit 1
+          fi
       - run: make sync
       - run: make check
       - run: npm run build --prefix frontend
@@ -41,7 +50,7 @@ jobs:
         run: |
           test -s frontend/.next/BUILD_ID
           git archive --format=tar -o sample.tar HEAD -- \
-            LICENSE README.md Makefile .env.example frontend server
+            LICENSE README.md Makefile .env.example .node-version frontend server
           tar --append --file=sample.tar \
             --exclude=frontend/.next/cache --exclude=frontend/.next/dev frontend/.next
           gzip sample.tar
@@ -60,9 +69,8 @@ jobs:
       - name: Run browser tests
         if: hashFiles('e2e/package.json') != ''
         run: |
-          npm ci --prefix e2e
           cd e2e
-          npx --no-install playwright install --with-deps chromium
+          npm exec --no -- playwright install --with-deps chromium
           npm test
       - name: Deliver the tested build
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
