@@ -1,4 +1,5 @@
 import asyncio
+import binascii
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -28,6 +29,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from openai import OpenAIError
 from openai.types.responses import ResponseTextDeltaEvent
+from websockets.exceptions import WebSocketException
 
 from app.agent_config import starting_agent
 from app.utils import (
@@ -133,7 +135,8 @@ class Workflow(VoiceWorkflowBase):
         pipeline = VoicePipeline(
             workflow=self,
             config=VoicePipelineConfig(
-                tts_settings=TTSModelSettings(buffer_size=512),
+                # The SDK counts chunks. Forward each Realtime audio delta.
+                tts_settings=TTSModelSettings(voice="marin", buffer_size=1),
                 trace_include_sensitive_data=False,
                 trace_include_sensitive_audio_data=False,
             ),
@@ -171,7 +174,16 @@ class Workflow(VoiceWorkflowBase):
                         return  # The rejected append already reported the failure.
                     if not buffer:
                         raise InvalidMessage("No audio to process.")
-                    await self.run_audio(buffer)
+                    try:
+                        await self.run_audio(buffer)
+                    except (
+                        RuntimeError,
+                        OSError,
+                        WebSocketException,
+                        binascii.Error,
+                    ) as error:
+                        # Realtime can report a failed response or a dropped connection.
+                        raise OpenAIError("Realtime speech failed.") from error
                 case _:
                     raise InvalidMessage("Invalid message.")
         except InvalidMessage as error:

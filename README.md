@@ -16,6 +16,12 @@ Features:
 
 This app is meant to be used as a starting point to build a conversational assistant that you can customize to your needs.
 
+## Models
+
+The sample uses the [Agents SDK voice pipeline](https://openai.github.io/openai-agents-python/voice/pipeline/#configure-openai-speech-models). Its default models are `gpt-transcribe` for push-to-talk recordings and `gpt-realtime-2.1-mini` for spoken replies. The server needs outbound WebSocket access to `api.openai.com`. AI-generated speech can differ from the displayed text.
+
+The triage, stylist and customer support agents share `gpt-6.3-astra` with low reasoning effort and low verbosity. A handoff adds another model call. Check [pricing](https://developers.openai.com/api/docs/pricing/) before running the sample. To try a lower-cost model, edit `AGENT_MODEL` and `AGENT_SETTINGS` in [agent_config.py](server/app/agent_config.py).
+
 ## Requirements
 
 - OpenAI API key

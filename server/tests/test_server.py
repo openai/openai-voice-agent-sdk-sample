@@ -158,7 +158,7 @@ def test_audio_roundtrip_and_second_turn(
 ) -> None:
     stt = ScriptedSTTModel(["Hello", "Again"])
     pcm = b"\x01\x80\xff\x7f"
-    tts = ScriptedTTSModel([[pcm], [pcm]])
+    tts = ScriptedTTSModel([[pcm[:2], pcm[2:]]] * 2)
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
     model.extend([[assistant_message("Hi.")], [assistant_message("Hi again.")]])
@@ -167,7 +167,7 @@ def test_audio_roundtrip_and_second_turn(
             for chunk in chunks:
                 ws.send_json(audio(chunk))
             ws.send_json(COMMIT)
-            output = bytearray()
+            deltas = []
             events = []
             while True:
                 event = ws.receive_json()
@@ -175,11 +175,11 @@ def test_audio_roundtrip_and_second_turn(
                 if event["type"] == "audio.done":
                     break
                 if event["type"] == "response.audio.delta":
-                    output.extend(base64.b64decode(event["delta"]))
+                    deltas.append(base64.b64decode(event["delta"]))
                 else:
                     events.append(event)
             assert events[-1]["reason"] == "response.done"
-            assert output == pcm
+            assert deltas == [pcm[:2], pcm[2:]]
             assert stt.calls[-1].input.buffer.tobytes() == pcm
             assert not stt.calls[-1].trace_include_sensitive_audio_data
     assert model.last_call is not None
@@ -189,6 +189,7 @@ def test_audio_roundtrip_and_second_turn(
         if item.get("role") == "user"
     ] == ["Hello", "Again"]
     assert [call.text.strip() for call in tts.calls] == ["Hi.", "Hi again."]
+    assert all(call.settings.voice == "marin" for call in tts.calls)
 
 
 @pytest.mark.parametrize(
@@ -361,11 +362,17 @@ def test_queue_overload_cancels_the_turn_and_closes(
     assert closed.value.code == 1013
 
 
+@pytest.mark.parametrize(
+    "error", [OpenAIError("private"), RuntimeError("private"), OSError("private")]
+)
 def test_voice_errors_clear_audio_and_allow_retry(
-    client: TestClient, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    model: ScriptedModel,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
 ) -> None:
     stt = ScriptedSTTModel([OpenAIError("private"), "Retry"])
-    tts = ScriptedTTSModel([OpenAIError("private")])
+    tts = ScriptedTTSModel([error])
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
     model.extend([[assistant_message("Hi.")], [assistant_message("OK.")]])
