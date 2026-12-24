@@ -18,11 +18,9 @@ This app is meant to be used as a starting point to build a conversational assis
 
 ## Models
 
-The sample uses a [chained voice pipeline](https://developers.openai.com/api/docs/guides/voice-agents/#build-a-chained-voice-workflow). Push-to-talk recordings go to `gpt-transcribe`. Typed messages skip transcription.
+The sample uses the [Agents SDK voice pipeline](https://openai.github.io/openai-agents-python/voice/pipeline/#configure-openai-speech-models). Its default models are `gpt-transcribe` for push-to-talk recordings and `gpt-realtime-2.1-mini` for spoken replies. The server needs outbound WebSocket access to `api.openai.com`. AI-generated speech can differ from the displayed text.
 
 The triage, stylist and customer support agents share `gpt-6.3-astra` with low reasoning effort and low verbosity. A handoff adds another model call. Check [pricing](https://developers.openai.com/api/docs/pricing/) before running the sample. To try a lower-cost model, edit `AGENT_MODEL` and `AGENT_SETTINGS` in [agent_config.py](server/app/agent_config.py).
-
-For spoken replies, [RealtimeSpeech](server/app/speech.py) sends each text segment to `gpt-realtime-2.1-mini` over the Realtime API. The server needs outbound WebSocket access to `api.openai.com`. The AI-generated speech can differ from the displayed text.
 
 ## Requirements
 

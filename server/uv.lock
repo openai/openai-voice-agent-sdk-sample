@@ -947,7 +947,7 @@ wheels = [
 
 [[package]]
 name = "openai-agents"
-version = "0.27.0"
+version = "0.30.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -964,9 +964,9 @@ dependencies = [
     { name = "urllib3" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/d6/2500adfcf008bcc8ec0a08ad6fcb1287abbc7ae8be7bb27e0542bf207352/openai_agents-0.27.0.tar.gz", hash = "sha256:0156cdb28f363b097b13fc975323326d39fa15c1030c7b5d0fbd0140df189ec3", size = 7272165, upload-time = "2026-12-09T18:31:09.169Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ad/2d/80b705d2e932e3b66d83c829e0e05aa9e6484366fc01aeea619f9b4cdbb7/openai_agents-0.30.0.tar.gz", hash = "sha256:9070b0b252d378b6eabb878919dce19c544f2b51df22b11e7986d9bbc9840dde", size = 7987236, upload-time = "2026-12-24T08:37:04.805Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/41/0665854e7599247e0e02468b482c30e6a76f8291a9f8677a84dbe66109f2/openai_agents-0.27.0-py3-none-any.whl", hash = "sha256:8cc6728294a5d76ef2d1aa84f447c131928c5a1fd321e21866e287a3d0118c47", size = 1263589, upload-time = "2026-12-09T18:31:07.272Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/e7/c6854f1c58ae95c521bb403c62a97e511c0a2e2db0fdd1a06fa859e63235/openai_agents-0.30.0-py3-none-any.whl", hash = "sha256:2f4fdc86959b1ead3ab3e01c5d7213c6067f883d3fad9da39ba8294c407f6d23", size = 1425227, upload-time = "2026-12-24T08:37:02.846Z" },
 ]
 
 [package.optional-dependencies]
@@ -1004,7 +1004,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "numpy", specifier = ">=2.4.6" },
     { name = "openai", specifier = ">=3.76.1" },
-    { name = "openai-agents", extras = ["voice"], specifier = ">=0.27.0" },
+    { name = "openai-agents", extras = ["voice"], specifier = ">=0.30.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.57.0" },
     { name = "websockets", specifier = ">=15.0" },

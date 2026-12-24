@@ -2,9 +2,7 @@ import asyncio
 import base64
 from collections.abc import Iterator
 from threading import Event
-from types import SimpleNamespace
 from typing import NamedTuple
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from agents import set_tracing_disabled
@@ -20,7 +18,6 @@ from agents.voice.testing import ScriptedSTTModel, ScriptedTTSModel
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from openai import OpenAIError
-from openai.resources.realtime import AsyncRealtime
 from starlette.testclient import WebSocketTestSession
 
 import server
@@ -156,40 +153,14 @@ def test_handoff_tool_call_history_and_reset(
     model.assert_complete()
 
 
-@pytest.fixture
-def realtime(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    connect = MagicMock()
-    monkeypatch.setattr(AsyncRealtime, "connect", connect)
-    session = AsyncMock()
-    session.response.create = AsyncMock()
-    connect.return_value.__aenter__.return_value = session
-    return connect
-
-
 def test_audio_roundtrip_and_second_turn(
-    client: TestClient,
-    model: ScriptedModel,
-    monkeypatch: pytest.MonkeyPatch,
-    realtime: MagicMock,
+    client: TestClient, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stt = ScriptedSTTModel(["Hello", "Again"])
     pcm = b"\x01\x80\xff\x7f"
-    get_stt = MagicMock(return_value=stt)
-    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", get_stt)
-    session = realtime.return_value.__aenter__.return_value
-    session.recv.side_effect = [
-        SimpleNamespace(type="session.created"),
-        SimpleNamespace(
-            type="response.output_audio.delta", delta=audio(pcm[:2])["delta"]
-        ),
-        SimpleNamespace(
-            type="response.output_audio.delta", delta=audio(pcm[2:])["delta"]
-        ),
-        SimpleNamespace(
-            type="response.done", response=SimpleNamespace(status="completed")
-        ),
-    ] * 2
+    tts = ScriptedTTSModel([[pcm[:2], pcm[2:]]] * 2)
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
     model.extend([[assistant_message("Hi.")], [assistant_message("Hi again.")]])
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         for chunks in ([pcm[:2], pcm[2:]], [pcm]):
@@ -217,21 +188,8 @@ def test_audio_roundtrip_and_second_turn(
         for item in model.last_call.input
         if item.get("role") == "user"
     ] == ["Hello", "Again"]
-    get_stt.assert_called_with("gpt-transcribe")
-    assert realtime.call_count == 2
-    assert realtime.call_args.kwargs["model"] == "gpt-realtime-2.1-mini"
-    assert realtime.return_value.__aexit__.await_count == 2
-    responses = [
-        call.kwargs["response"] for call in session.response.create.await_args_list
-    ]
-    assert [r["input"][0]["content"][0]["text"].strip() for r in responses] == [
-        "Hi.",
-        "Hi again.",
-    ]
-    assert responses[0]["audio"]["output"]["format"] == {
-        "type": "audio/pcm",
-        "rate": 24000,
-    }
+    assert [call.text.strip() for call in tts.calls] == ["Hi.", "Hi again."]
+    assert all(call.settings.voice == "marin" for call in tts.calls)
 
 
 @pytest.mark.parametrize(
@@ -298,7 +256,7 @@ def test_overflow_discards_tail_until_commit_or_reset(
     stt = ScriptedSTTModel(["Next turn"])
     tts = ScriptedTTSModel([[b"OK"]])
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
-    monkeypatch.setattr(server, "RealtimeSpeech", lambda: tts)
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
     model.enqueue([assistant_message("OK.")])
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         for chunk in chunks:
@@ -405,28 +363,18 @@ def test_queue_overload_cancels_the_turn_and_closes(
 
 
 @pytest.mark.parametrize(
-    "speech_error",
-    [
-        SimpleNamespace(type="error", message="private"),
-        SimpleNamespace(
-            type="response.done", response=SimpleNamespace(status="failed")
-        ),
-        SimpleNamespace(
-            type="response.done", response=SimpleNamespace(status="completed")
-        ),
-        OSError("private"),
-    ],
+    "error", [OpenAIError("private"), RuntimeError("private"), OSError("private")]
 )
 def test_voice_errors_clear_audio_and_allow_retry(
     client: TestClient,
     model: ScriptedModel,
     monkeypatch: pytest.MonkeyPatch,
-    realtime: MagicMock,
-    speech_error: object,
+    error: Exception,
 ) -> None:
     stt = ScriptedSTTModel([OpenAIError("private"), "Retry"])
+    tts = ScriptedTTSModel([error])
     monkeypatch.setattr(OpenAIVoiceModelProvider, "get_stt_model", lambda *_: stt)
-    realtime.return_value.__aenter__.return_value.recv.side_effect = [speech_error]
+    monkeypatch.setattr(OpenAIVoiceModelProvider, "get_tts_model", lambda *_: tts)
     model.extend([[assistant_message("Hi.")], [assistant_message("OK.")]])
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         for pcm in (b"12", b"34"):

@@ -11,7 +11,6 @@ import numpy as np
 from agents import Agent, RawResponsesStreamEvent
 from agents.voice import (
     AudioInput,
-    TTSModel,
     VoicePipelineConfig,
     VoiceStreamEventAudio,
     VoiceWorkflowBase,
@@ -58,12 +57,7 @@ def run_streamed(
 
 class VoicePipeline:
     def __init__(
-        self,
-        *,
-        workflow: VoiceWorkflowBase,
-        stt_model: str,
-        tts_model: TTSModel,
-        config: VoicePipelineConfig,
+        self, workflow: VoiceWorkflowBase, config: VoicePipelineConfig
     ) -> None:
         self.workflow = workflow
 
