@@ -30,6 +30,7 @@ from openai import OpenAIError
 from openai.types.responses import ResponseTextDeltaEvent
 
 from app.agent_config import starting_agent
+from app.speech import RealtimeSpeech
 from app.utils import (
     InvalidMessage,
     append_audio,
@@ -132,8 +133,11 @@ class Workflow(VoiceWorkflowBase):
     async def run_audio(self, buffer: bytearray) -> None:
         pipeline = VoicePipeline(
             workflow=self,
+            stt_model="gpt-transcribe",
+            tts_model=RealtimeSpeech(),
             config=VoicePipelineConfig(
-                tts_settings=TTSModelSettings(buffer_size=512),
+                # The SDK counts chunks. Forward each Realtime audio delta.
+                tts_settings=TTSModelSettings(buffer_size=1),
                 trace_include_sensitive_data=False,
                 trace_include_sensitive_audio_data=False,
             ),

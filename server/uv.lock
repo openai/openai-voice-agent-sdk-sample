@@ -988,6 +988,7 @@ dependencies = [
     { name = "openai-agents", extra = ["voice"] },
     { name = "python-dotenv" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -1006,6 +1007,7 @@ requires-dist = [
     { name = "openai-agents", extras = ["voice"], specifier = ">=0.27.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.57.0" },
+    { name = "websockets", specifier = ">=15.0" },
 ]
 
 [package.metadata.requires-dev]
