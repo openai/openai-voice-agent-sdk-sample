@@ -27,6 +27,17 @@ test.afterEach(async ({ page }) => {
   expect((await page.pageErrors()).map((err) => err.message)).toEqual([]);
 });
 
+test("long drafts keep the chat controls in view", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const { input, send, reset } = await openChat(page);
+  const draft = "line\n".repeat(80);
+  await input.fill(draft);
+  await input.press("Control+End");
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await expect(reset).toBeInViewport({ ratio: 1 });
+  await expect(input).toHaveValue(draft);
+});
+
 test("streaming locks both send paths and preserves the next draft", async ({
   page,
   request,
