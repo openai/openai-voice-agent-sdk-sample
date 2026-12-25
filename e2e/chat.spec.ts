@@ -140,41 +140,61 @@ async function openMic(page: Page, rate: number) {
   return { ...chat, stop };
 }
 
-test("voice turns keep both send paths locked until audio.done", async ({
-  page,
-}) => {
-  const finish = Promise.withResolvers<void>();
-  await page.routeWebSocket("ws://127.0.0.1:8100/ws", (socket) => {
-    socket.onMessage(async (frame) => {
-      if (JSON.parse(frame.toString()).type !== "input_audio_buffer.commit") {
-        return;
-      }
-      socket.send(
-        JSON.stringify({
-          type: "history.updated",
-          reason: "response.done",
-          inputs: [{ type: "message", role: "assistant", content: "Ready" }],
-        })
-      );
-      await finish.promise;
-      socket.send(JSON.stringify({ type: "audio.done" }));
+for (const end of ["audio.done", "error"]) {
+  test(`voice turns block sending the next draft until ${end}`, async ({
+    page,
+  }) => {
+    const finish = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const reply = {
+      type: "history.updated",
+      reason: "response.done",
+      inputs: [{ type: "message", role: "assistant", content: "Ready" }],
+    };
+    await page.routeWebSocket("ws://127.0.0.1:8100/ws", (socket) => {
+      socket.onMessage(async (frame) => {
+        const message = JSON.parse(frame.toString());
+        if (message.type === "input_audio_buffer.commit") {
+          socket.send(JSON.stringify(reply));
+          await finish.promise;
+          const event =
+            end === "error"
+              ? { type: end, message: "Speech failed", inputs: reply.inputs }
+              : { type: end };
+          socket.send(JSON.stringify(event));
+        } else if (message.type === "history.update") {
+          const last = message.inputs.at(-1);
+          if (last?.role !== "user") return;
+          sent.push(last.content);
+          socket.send(JSON.stringify({ ...reply, inputs: message.inputs }));
+        }
+      });
     });
+
+    const { input, send, start, stop } = await openMic(page, 24_000);
+    await expect(stop.getByText("Audio detected")).toBeAttached();
+    await stop.click();
+    await expect(page.getByText("Ready")).toBeVisible();
+    await input.fill("next");
+    await expect(send).toBeDisabled();
+    await expect(start).toBeDisabled();
+    await input.press("Enter");
+    await expect(input).toHaveValue("next");
+    expect(sent).toEqual([]);
+
+    finish.resolve();
+    if (end === "error") {
+      await expect(page.getByText("Speech failed")).toBeVisible();
+    }
+    await expect(start).toBeEnabled();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(input).toHaveValue("");
+    await expect(page.getByText("Speech failed")).toHaveCount(0);
+    await expect(start).toBeEnabled();
+    expect(sent).toEqual(["next"]);
   });
-
-  const { input, send, start, stop } = await openMic(page, 24_000);
-  await expect(stop.getByText("Audio detected")).toBeAttached();
-  await stop.click();
-  await expect(page.getByText("Ready")).toBeVisible();
-  await input.fill("next");
-  await expect(send).toBeDisabled();
-  await expect(start).toBeDisabled();
-  await input.press("Enter");
-  await expect(input).toHaveValue("next");
-
-  finish.resolve();
-  await expect(send).toBeEnabled();
-  await expect(start).toBeEnabled();
-});
+}
 
 for (const rate of [24_000, 44_100, 48_000]) {
   test(`${rate} Hz capture preserves pitch and duration as mono 24 kHz PCM`, async ({
