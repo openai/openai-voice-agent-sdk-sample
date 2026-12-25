@@ -41,7 +41,7 @@ export function Composer({
           maxLength={16000}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder="Ask a question"
-          className="py-3 flex-grow resize-none overflow-hidden focus:outline-none bg-white text-black dark:bg-gray-900 dark:text-white"
+          className="py-3 flex-grow resize-none max-h-[40dvh] overflow-y-auto focus:outline-none bg-white text-black dark:bg-gray-900 dark:text-white"
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
