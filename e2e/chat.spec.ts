@@ -140,6 +140,42 @@ async function openMic(page: Page, rate: number) {
   return { ...chat, stop };
 }
 
+test("voice turns keep both send paths locked until audio.done", async ({
+  page,
+}) => {
+  const finish = Promise.withResolvers<void>();
+  await page.routeWebSocket("ws://127.0.0.1:8100/ws", (socket) => {
+    socket.onMessage(async (frame) => {
+      if (JSON.parse(frame.toString()).type !== "input_audio_buffer.commit") {
+        return;
+      }
+      socket.send(
+        JSON.stringify({
+          type: "history.updated",
+          reason: "response.done",
+          inputs: [{ type: "message", role: "assistant", content: "Ready" }],
+        })
+      );
+      await finish.promise;
+      socket.send(JSON.stringify({ type: "audio.done" }));
+    });
+  });
+
+  const { input, send, start, stop } = await openMic(page, 24_000);
+  await expect(stop.getByText("Audio detected")).toBeAttached();
+  await stop.click();
+  await expect(page.getByText("Ready")).toBeVisible();
+  await input.fill("next");
+  await expect(send).toBeDisabled();
+  await expect(start).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue("next");
+
+  finish.resolve();
+  await expect(send).toBeEnabled();
+  await expect(start).toBeEnabled();
+});
+
 for (const rate of [24_000, 44_100, 48_000]) {
   test(`${rate} Hz capture preserves pitch and duration as mono 24 kHz PCM`, async ({
     page,
