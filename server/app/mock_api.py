@@ -59,4 +59,6 @@ def get_past_orders():
 
 def submit_refund_request(order_number: str):
     """Confirm with the user first"""
+    if not any(order["order_number"] == order_number for order in get_past_orders()):
+        return "Order not found."
     return "success"

@@ -153,6 +153,42 @@ def test_handoff_tool_call_history_and_reset(
     model.assert_complete()
 
 
+@pytest.mark.parametrize(
+    ("order_number", "expected"),
+    [("AB472", "success"), ("ZZ999", "Order not found.")],
+)
+def test_refund_checks_order_number(
+    client: TestClient, model: ScriptedModel, order_number: str, expected: str
+) -> None:
+    model.extend(
+        [
+            [
+                function_call(
+                    "transfer_to_customer_support_agent", {}, call_id="handoff"
+                )
+            ],
+            [
+                function_call(
+                    "submit_refund_request",
+                    {"order_number": order_number},
+                    call_id="refund",
+                )
+            ],
+            [assistant_message("Done.")],
+        ]
+    )
+    with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+        ws.send_json(text(f"Please refund order {order_number}."))
+        items = receive_turn(ws)[-1]["inputs"]
+        outputs = [
+            item["output"]
+            for item in items
+            if item["type"] == "function_call_output" and item["call_id"] == "refund"
+        ]
+        assert outputs == [expected]
+    model.assert_complete()
+
+
 def test_audio_roundtrip_and_second_turn(
     client: TestClient, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
