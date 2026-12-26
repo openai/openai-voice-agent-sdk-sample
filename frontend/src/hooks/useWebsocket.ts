@@ -107,7 +107,7 @@ export function useWebsocket({
     ws.send(
       JSON.stringify({
         type: "input_audio_buffer.append",
-        delta: arrayBufferToBase64(audio.buffer),
+        delta: arrayBufferToBase64(audio),
       })
     );
     ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
