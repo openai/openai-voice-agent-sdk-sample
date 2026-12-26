@@ -28,7 +28,8 @@ export function useWebsocket({
   const [history, setHistory] = useState<Message[]>([]);
   const [agentName, setAgentName] = useState<string | null>(null);
   const websocket = useRef<WebSocket | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [pendingTurn, setPendingTurn] = useState<"text" | "audio" | null>(null);
+  const isLoading = pendingTurn !== null;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,7 +38,7 @@ export function useWebsocket({
     ws.onopen = () => setIsReady(true);
     ws.onclose = () => {
       setIsReady(false);
-      setIsLoading(false);
+      setPendingTurn(null);
       setError("Connection closed. Start a new conversation to reconnect.");
       onDisconnect?.();
     };
@@ -50,9 +51,9 @@ export function useWebsocket({
           setAgentName(
             typeof data.agent_name === "string" ? data.agent_name : null
           );
-          // Partial responses and tool calls can both end in a non-user item.
+          // Voice turns can still be streaming speech after the text is done.
           if (data.reason === "response.done") {
-            setIsLoading(false);
+            setPendingTurn((turn) => (turn === "text" ? null : turn));
           }
         } else if (data.type === "response.audio.delta") {
           if (!data.delta || typeof data.delta !== "string") {
@@ -60,6 +61,7 @@ export function useWebsocket({
           }
           onNewAudio?.(new Int16Array(base64ToArrayBuffer(data.delta)));
         } else if (data.type === "audio.done") {
+          setPendingTurn((turn) => (turn === "audio" ? null : turn));
           onAudioDone?.();
         } else if (data.type === "error") {
           if (data.inputs !== undefined) setHistory(readHistory(data.inputs));
@@ -68,7 +70,7 @@ export function useWebsocket({
               ? data.message
               : "Could not complete this turn."
           );
-          setIsLoading(false);
+          setPendingTurn(null);
         }
       } catch {
         // A malformed frame makes the state of the current turn ambiguous.
@@ -93,7 +95,7 @@ export function useWebsocket({
     ];
     ws.send(JSON.stringify({ type: "history.update", inputs }));
     setError(null);
-    setIsLoading(true);
+    setPendingTurn("text");
     setHistory(inputs);
     return true;
   }
@@ -112,7 +114,7 @@ export function useWebsocket({
     );
     ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
     setError(null);
-    setIsLoading(true);
+    setPendingTurn("audio");
   }
 
   return {
